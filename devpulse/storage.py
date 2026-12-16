@@ -59,3 +59,47 @@ class Storage:
     @staticmethod
     def _now_iso() -> str:
         return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    def add_task(self, title: str, priority: str = "medium") -> Task:
+        """Create and persist a new task."""
+        cleaned = title.strip()
+        if not cleaned:
+            raise ValueError("Task title cannot be empty.")
+        if priority not in {"low", "medium", "high"}:
+            raise ValueError(f"Invalid priority: {priority}")
+        created_at = self._now_iso()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "INSERT INTO tasks (title, priority, status, created_at) VALUES (?, ?, 'todo', ?)",
+                (cleaned, priority, created_at),
+            )
+            task_id = int(cursor.lastrowid)
+        return Task(
+            id=task_id,
+            title=cleaned,
+            priority=priority,
+            status="todo",
+            created_at=created_at,
+        )
+
+    def list_tasks(self, status: str | None = None) -> list[Task]:
+        """Return tasks ordered by newest first, optionally filtered by status."""
+        query = "SELECT id, title, priority, status, created_at, completed_at FROM tasks"
+        params: tuple[object, ...] = ()
+        if status is not None:
+            query += " WHERE status = ?"
+            params = (status,)
+        query += " ORDER BY id DESC"
+        with self._connect() as conn:
+            rows = conn.execute(query, params).fetchall()
+        return [
+            Task(
+                id=row["id"],
+                title=row["title"],
+                priority=row["priority"],
+                status=row["status"],
+                created_at=row["created_at"],
+                completed_at=row["completed_at"],
+            )
+            for row in rows
+        ]
