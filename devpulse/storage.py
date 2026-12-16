@@ -103,3 +103,19 @@ class Storage:
             )
             for row in rows
         ]
+
+    def complete_task(self, task_id: int) -> bool:
+        """Mark a task as completed. Returns True if a row was updated."""
+        completed_at = self._now_iso()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE tasks SET status = 'done', completed_at = ? WHERE id = ? AND status != 'done'",
+                (completed_at, task_id),
+            )
+            return cursor.rowcount > 0
+
+    def delete_task(self, task_id: int) -> bool:
+        """Delete a task by ID. Returns True if a row was removed."""
+        with self._connect() as conn:
+            cursor = conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+            return cursor.rowcount > 0
