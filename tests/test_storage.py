@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -44,6 +45,52 @@ class StorageTaskTests(unittest.TestCase):
         self.assertTrue(self.storage.delete_task(task.id))
         self.assertFalse(self.storage.delete_task(task.id))
         self.assertEqual(self.storage.list_tasks(), [])
+
+    def test_add_task_with_tags_and_due_date(self) -> None:
+        task = self.storage.add_task(
+            "Prepare release",
+            priority="high",
+            tags="Release, backend, release ",
+            due_date="2026-12-31",
+        )
+        self.assertEqual(task.tags, ("release", "backend"))
+        self.assertEqual(task.due_date, "2026-12-31")
+        listed = self.storage.list_tasks()
+        self.assertEqual(listed[0].tags, ("release", "backend"))
+        self.assertEqual(listed[0].due_date, "2026-12-31")
+
+    def test_invalid_due_date_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            self.storage.add_task("Bad date", due_date="2026-02-30")
+        with self.assertRaises(ValueError):
+            self.storage.add_task("Bad format", due_date="12/31/2026")
+
+    def test_migrates_legacy_tasks_table(self) -> None:
+        legacy_db = Path(self.tmp_dir.name) / "legacy.db"
+        conn = sqlite3.connect(legacy_db)
+        conn.execute(
+            """
+            CREATE TABLE tasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                priority TEXT NOT NULL DEFAULT 'medium',
+                status TEXT NOT NULL DEFAULT 'todo',
+                created_at TEXT NOT NULL,
+                completed_at TEXT
+            )
+            """
+        )
+        conn.execute(
+            "INSERT INTO tasks (title, created_at) VALUES ('Legacy task', '2026-01-01T00:00:00+00:00')"
+        )
+        conn.commit()
+        conn.close()
+
+        migrated = Storage(legacy_db)
+        tasks = migrated.list_tasks()
+        self.assertEqual(len(tasks), 1)
+        self.assertEqual(tasks[0].tags, ())
+        self.assertIsNone(tasks[0].due_date)
 
 
 if __name__ == "__main__":

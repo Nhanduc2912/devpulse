@@ -5,9 +5,9 @@ from __future__ import annotations
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Iterator
+from typing import Iterable, Iterator
 
 
 SCHEMA_SQL = """
@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     title TEXT NOT NULL,
     priority TEXT NOT NULL DEFAULT 'medium',
     status TEXT NOT NULL DEFAULT 'todo',
+    tags TEXT NOT NULL DEFAULT '',
+    due_date TEXT,
     created_at TEXT NOT NULL,
     completed_at TEXT
 );
@@ -32,6 +34,8 @@ class Task:
     status: str
     created_at: str
     completed_at: str | None = None
+    tags: tuple[str, ...] = ()
+    due_date: str | None = None
 
 
 class Storage:
@@ -55,23 +59,76 @@ class Storage:
     def _init_db(self) -> None:
         with self._connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(tasks)").fetchall()
+            }
+            if "tags" not in cols:
+                conn.execute(
+                    "ALTER TABLE tasks ADD COLUMN tags TEXT NOT NULL DEFAULT ''"
+                )
+            if "due_date" not in cols:
+                conn.execute("ALTER TABLE tasks ADD COLUMN due_date TEXT")
 
     @staticmethod
     def _now_iso() -> str:
         return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
-    def add_task(self, title: str, priority: str = "medium") -> Task:
+    @staticmethod
+    def _normalize_tags(tags: Iterable[str] | str | None) -> tuple[str, ...]:
+        if tags is None:
+            return ()
+        raw_items = tags.split(",") if isinstance(tags, str) else tags
+        seen: set[str] = set()
+        result: list[str] = []
+        for item in raw_items:
+            cleaned = item.strip().lower()
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                result.append(cleaned)
+        return tuple(result)
+
+    @staticmethod
+    def _parse_due_date(due_date: str | None) -> str | None:
+        if due_date is None:
+            return None
+        cleaned = due_date.strip()
+        if not cleaned:
+            return None
+        if len(cleaned) != 10:
+            raise ValueError(f"Invalid due date (expected YYYY-MM-DD): {due_date}")
+        try:
+            date.fromisoformat(cleaned)
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid due date (expected YYYY-MM-DD): {due_date}"
+            ) from exc
+        return cleaned
+
+    def add_task(
+        self,
+        title: str,
+        priority: str = "medium",
+        tags: Iterable[str] | str = (),
+        due_date: str | None = None,
+    ) -> Task:
         """Create and persist a new task."""
         cleaned = title.strip()
         if not cleaned:
             raise ValueError("Task title cannot be empty.")
         if priority not in {"low", "medium", "high"}:
             raise ValueError(f"Invalid priority: {priority}")
+        norm_tags = self._normalize_tags(tags)
+        parsed_due = self._parse_due_date(due_date)
+        tags_str = ",".join(norm_tags)
         created_at = self._now_iso()
         with self._connect() as conn:
             cursor = conn.execute(
-                "INSERT INTO tasks (title, priority, status, created_at) VALUES (?, ?, 'todo', ?)",
-                (cleaned, priority, created_at),
+                (
+                    "INSERT INTO tasks (title, priority, status, tags, due_date, created_at) "
+                    "VALUES (?, ?, 'todo', ?, ?, ?)"
+                ),
+                (cleaned, priority, tags_str, parsed_due, created_at),
             )
             task_id = int(cursor.lastrowid)
         return Task(
@@ -80,11 +137,16 @@ class Storage:
             priority=priority,
             status="todo",
             created_at=created_at,
+            tags=norm_tags,
+            due_date=parsed_due,
         )
 
     def list_tasks(self, status: str | None = None) -> list[Task]:
         """Return tasks ordered by newest first, optionally filtered by status."""
-        query = "SELECT id, title, priority, status, created_at, completed_at FROM tasks"
+        query = (
+            "SELECT id, title, priority, status, tags, due_date, created_at, completed_at "
+            "FROM tasks"
+        )
         params: tuple[object, ...] = ()
         if status is not None:
             query += " WHERE status = ?"
@@ -100,6 +162,8 @@ class Storage:
                 status=row["status"],
                 created_at=row["created_at"],
                 completed_at=row["completed_at"],
+                tags=tuple(t for t in row["tags"].split(",") if t),
+                due_date=row["due_date"],
             )
             for row in rows
         ]
