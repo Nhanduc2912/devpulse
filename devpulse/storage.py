@@ -21,6 +21,17 @@ CREATE TABLE IF NOT EXISTS tasks (
     created_at TEXT NOT NULL,
     completed_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS focus_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    label TEXT NOT NULL,
+    task_id INTEGER,
+    duration_minutes INTEGER NOT NULL,
+    started_at TEXT NOT NULL,
+    ended_at TEXT,
+    status TEXT NOT NULL DEFAULT 'running',
+    FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE SET NULL
+);
 """
 
 
@@ -36,6 +47,19 @@ class Task:
     completed_at: str | None = None
     tags: tuple[str, ...] = ()
     due_date: str | None = None
+
+
+@dataclass(frozen=True)
+class FocusSession:
+    """Represents a Pomodoro or focus timer session."""
+
+    id: int
+    label: str
+    duration_minutes: int
+    started_at: str
+    status: str
+    ended_at: str | None = None
+    task_id: int | None = None
 
 
 class Storage:
@@ -239,3 +263,134 @@ class Storage:
         with self._connect() as conn:
             cursor = conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
             return cursor.rowcount > 0
+
+    @staticmethod
+    def _row_to_session(row: sqlite3.Row) -> FocusSession:
+        return FocusSession(
+            id=row["id"],
+            label=row["label"],
+            duration_minutes=row["duration_minutes"],
+            started_at=row["started_at"],
+            status=row["status"],
+            ended_at=row["ended_at"],
+            task_id=row["task_id"],
+        )
+
+    def _validate_session_inputs(
+        self, label: str, duration_minutes: int, task_id: int | None
+    ) -> str:
+        cleaned = label.strip()
+        if not cleaned:
+            raise ValueError("Session label cannot be empty.")
+        if duration_minutes <= 0:
+            raise ValueError("Duration must be a positive number of minutes.")
+        if task_id is not None and self.get_task(task_id) is None:
+            raise ValueError(f"Task #{task_id} not found.")
+        return cleaned
+
+    def get_active_session(self) -> FocusSession | None:
+        """Return the currently running focus session, if any."""
+        with self._connect() as conn:
+            row = conn.execute(
+                (
+                    "SELECT id, label, task_id, duration_minutes, started_at, ended_at, status "
+                    "FROM focus_sessions WHERE status = 'running' ORDER BY id DESC LIMIT 1"
+                )
+            ).fetchone()
+        return self._row_to_session(row) if row is not None else None
+
+    def start_timer(
+        self, label: str, duration_minutes: int = 25, task_id: int | None = None
+    ) -> FocusSession:
+        """Start a new running focus session."""
+        cleaned = self._validate_session_inputs(label, duration_minutes, task_id)
+        if self.get_active_session() is not None:
+            raise ValueError("A focus session is already running. Stop it first.")
+        started_at = self._now_iso()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                (
+                    "INSERT INTO focus_sessions (label, task_id, duration_minutes, started_at, status) "
+                    "VALUES (?, ?, ?, ?, 'running')"
+                ),
+                (cleaned, task_id, duration_minutes, started_at),
+            )
+            session_id = int(cursor.lastrowid)
+        return FocusSession(
+            id=session_id,
+            label=cleaned,
+            duration_minutes=duration_minutes,
+            started_at=started_at,
+            status="running",
+            task_id=task_id,
+        )
+
+    def stop_timer(
+        self, completed: bool = False, actual_minutes: int | None = None
+    ) -> FocusSession | None:
+        """Stop the currently running focus session, returning it or None if none active."""
+        active = self.get_active_session()
+        if active is None:
+            return None
+        if actual_minutes is not None and actual_minutes <= 0:
+            raise ValueError("Duration must be a positive number of minutes.")
+        duration = actual_minutes if actual_minutes is not None else active.duration_minutes
+        status = "completed" if (completed or actual_minutes is not None) else "stopped"
+        ended_at = self._now_iso()
+        with self._connect() as conn:
+            conn.execute(
+                (
+                    "UPDATE focus_sessions SET status = ?, ended_at = ?, duration_minutes = ? "
+                    "WHERE id = ?"
+                ),
+                (status, ended_at, duration, active.id),
+            )
+        return FocusSession(
+            id=active.id,
+            label=active.label,
+            duration_minutes=duration,
+            started_at=active.started_at,
+            status=status,
+            ended_at=ended_at,
+            task_id=active.task_id,
+        )
+
+    def log_session(
+        self, label: str, duration_minutes: int, task_id: int | None = None
+    ) -> FocusSession:
+        """Record a completed focus session directly."""
+        cleaned = self._validate_session_inputs(label, duration_minutes, task_id)
+        now = self._now_iso()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                (
+                    "INSERT INTO focus_sessions "
+                    "(label, task_id, duration_minutes, started_at, ended_at, status) "
+                    "VALUES (?, ?, ?, ?, ?, 'completed')"
+                ),
+                (cleaned, task_id, duration_minutes, now, now),
+            )
+            session_id = int(cursor.lastrowid)
+        return FocusSession(
+            id=session_id,
+            label=cleaned,
+            duration_minutes=duration_minutes,
+            started_at=now,
+            status="completed",
+            ended_at=now,
+            task_id=task_id,
+        )
+
+    def list_sessions(self, limit: int = 20) -> list[FocusSession]:
+        """Return recent focus sessions ordered newest first."""
+        if limit <= 0:
+            raise ValueError("Limit must be positive.")
+        with self._connect() as conn:
+            rows = conn.execute(
+                (
+                    "SELECT id, label, task_id, duration_minutes, started_at, ended_at, status "
+                    "FROM focus_sessions ORDER BY id DESC LIMIT ?"
+                ),
+                (limit,),
+            ).fetchall()
+        return [self._row_to_session(row) for row in rows]
