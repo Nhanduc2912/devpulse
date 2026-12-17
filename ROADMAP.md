@@ -2,10 +2,10 @@
 
 ## Month 1: Core CLI & Productivity Modules
 - [x] Core package, config, SQLite storage, and task CRUD (`task add/list/done/rm`)
-- [ ] Task tags, due dates, search, and priority sorting
-- [ ] Focus timer & Pomodoro session logging (`timer start/stop/log`)
-- [ ] Quick notes & markdown journal (`note add/list/search/show`)
-- [ ] Code snippet vault with language tags (`snippet add/list/get/rm`)
+- [x] Task tags, due dates, search, and priority sorting
+- [x] Focus timer & Pomodoro session logging (`timer start/stop/log`)
+- [x] Quick notes & markdown journal (`note add/list/search/show`)
+- [x] Code snippet vault with language tags (`snippet add/list/get/rm`)
 
 ## Month 2: Analytics, Habits & Automation
 - [ ] Daily habit & coding streak tracker (`habit add/check/streak`)
