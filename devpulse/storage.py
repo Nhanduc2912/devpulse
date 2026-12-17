@@ -32,6 +32,14 @@ CREATE TABLE IF NOT EXISTS focus_sessions (
     status TEXT NOT NULL DEFAULT 'running',
     FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE SET NULL
 );
+
+CREATE TABLE IF NOT EXISTS notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    tags TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -60,6 +68,17 @@ class FocusSession:
     status: str
     ended_at: str | None = None
     task_id: int | None = None
+
+
+@dataclass(frozen=True)
+class Note:
+    """Represents a quick developer note or journal entry."""
+
+    id: int
+    title: str
+    body: str
+    created_at: str
+    tags: tuple[str, ...] = ()
 
 
 class Storage:
@@ -394,3 +413,78 @@ class Storage:
                 (limit,),
             ).fetchall()
         return [self._row_to_session(row) for row in rows]
+
+    @staticmethod
+    def _row_to_note(row: sqlite3.Row) -> Note:
+        return Note(
+            id=row["id"],
+            title=row["title"],
+            body=row["body"],
+            created_at=row["created_at"],
+            tags=Storage._deserialize_tags(row["tags"]),
+        )
+
+    def add_note(
+        self, title: str, body: str = "", tags: Iterable[str] | str = ()
+    ) -> Note:
+        """Create and persist a quick note or journal entry."""
+        cleaned_title = title.strip()
+        if not cleaned_title:
+            raise ValueError("Note title cannot be empty.")
+        cleaned_body = body.strip()
+        norm_tags, tags_str = self._serialize_tags(tags)
+        created_at = self._now_iso()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "INSERT INTO notes (title, body, tags, created_at) VALUES (?, ?, ?, ?)",
+                (cleaned_title, cleaned_body, tags_str, created_at),
+            )
+            note_id = int(cursor.lastrowid)
+        return Note(
+            id=note_id,
+            title=cleaned_title,
+            body=cleaned_body,
+            created_at=created_at,
+            tags=norm_tags,
+        )
+
+    def list_notes(
+        self, tag: str | None = None, search: str | None = None
+    ) -> list[Note]:
+        """Return notes ordered newest first, optionally filtered by tag or search text."""
+        query = "SELECT id, title, body, tags, created_at FROM notes"
+        conditions: list[str] = []
+        params: list[object] = []
+
+        if tag is not None and tag.strip():
+            conditions.append("(',' || tags || ',') LIKE ?")
+            params.append(f"%,{tag.strip().lower()},%")
+        if search is not None and search.strip():
+            needle = f"%{search.strip().lower()}%"
+            conditions.append(
+                "(LOWER(title) LIKE ? OR LOWER(body) LIKE ? OR LOWER(tags) LIKE ?)"
+            )
+            params.extend([needle, needle, needle])
+
+        if conditions:
+            query += " WHERE " + " AND ".join(conditions)
+        query += " ORDER BY id DESC"
+
+        with self._connect() as conn:
+            rows = conn.execute(query, tuple(params)).fetchall()
+        return [self._row_to_note(row) for row in rows]
+
+    def get_note(self, note_id: int) -> Note | None:
+        """Fetch a single note by ID."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, title, body, tags, created_at FROM notes WHERE id = ?",
+                (note_id,),
+            ).fetchone()
+        return self._row_to_note(row) if row is not None else None
+
+    def delete_note(self, note_id: int) -> bool:
+        """Delete a note by ID. Returns True if removed."""
+        with self._connect() as conn:
+            cursor = conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+            return cursor.rowcount > 0
