@@ -141,19 +141,52 @@ class Storage:
             due_date=parsed_due,
         )
 
-    def list_tasks(self, status: str | None = None) -> list[Task]:
-        """Return tasks ordered by newest first, optionally filtered by status."""
+    def list_tasks(
+        self,
+        status: str | None = None,
+        tag: str | None = None,
+        search: str | None = None,
+        sort_by: str = "newest",
+    ) -> list[Task]:
+        """Return tasks filtered by status/tag/search and sorted by the requested order."""
+        order_clauses = {
+            "newest": "ORDER BY id DESC",
+            "priority": (
+                "ORDER BY CASE priority "
+                "WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END ASC, id DESC"
+            ),
+            "due": (
+                "ORDER BY CASE WHEN due_date IS NULL THEN 1 ELSE 0 END ASC, "
+                "due_date ASC, id DESC"
+            ),
+        }
+        if sort_by not in order_clauses:
+            raise ValueError(f"Invalid sort order: {sort_by}")
+
         query = (
             "SELECT id, title, priority, status, tags, due_date, created_at, completed_at "
             "FROM tasks"
         )
-        params: tuple[object, ...] = ()
+        conditions: list[str] = []
+        params: list[object] = []
+
         if status is not None:
-            query += " WHERE status = ?"
-            params = (status,)
-        query += " ORDER BY id DESC"
+            conditions.append("status = ?")
+            params.append(status)
+        if tag is not None and tag.strip():
+            conditions.append("(',' || tags || ',') LIKE ?")
+            params.append(f"%,{tag.strip().lower()},%")
+        if search is not None and search.strip():
+            needle = f"%{search.strip().lower()}%"
+            conditions.append("(LOWER(title) LIKE ? OR LOWER(tags) LIKE ?)")
+            params.extend([needle, needle])
+
+        if conditions:
+            query += " WHERE " + " AND ".join(conditions)
+        query += " " + order_clauses[sort_by]
+
         with self._connect() as conn:
-            rows = conn.execute(query, params).fetchall()
+            rows = conn.execute(query, tuple(params)).fetchall()
         return [
             Task(
                 id=row["id"],

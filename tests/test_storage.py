@@ -92,6 +92,37 @@ class StorageTaskTests(unittest.TestCase):
         self.assertEqual(tasks[0].tags, ())
         self.assertIsNone(tasks[0].due_date)
 
+    def test_filter_by_tag_and_search(self) -> None:
+        self.storage.add_task("Build REST API", tags="api,backend")
+        self.storage.add_task("GraphQL gateway", tags="graphql-api")
+        self.storage.add_task("Write README", tags="docs")
+
+        api_tasks = self.storage.list_tasks(tag="API")
+        self.assertEqual([t.title for t in api_tasks], ["Build REST API"])
+
+        search_tasks = self.storage.list_tasks(search="gateway")
+        self.assertEqual([t.title for t in search_tasks], ["GraphQL gateway"])
+
+    def test_sort_by_priority_and_due_date(self) -> None:
+        self.storage.add_task("Low undated", priority="low")
+        self.storage.add_task("Medium late", priority="medium", due_date="2026-12-30")
+        self.storage.add_task("High early", priority="high", due_date="2026-12-20")
+
+        by_priority = self.storage.list_tasks(sort_by="priority")
+        self.assertEqual(
+            [t.priority for t in by_priority],
+            ["high", "medium", "low"],
+        )
+
+        by_due = self.storage.list_tasks(sort_by="due")
+        self.assertEqual(
+            [t.title for t in by_due],
+            ["High early", "Medium late", "Low undated"],
+        )
+
+        with self.assertRaises(ValueError):
+            self.storage.list_tasks(sort_by="unknown")
+
 
 if __name__ == "__main__":
     unittest.main()
