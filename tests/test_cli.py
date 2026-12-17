@@ -87,6 +87,32 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Error:", out)
 
+    def test_timer_cli_workflow(self) -> None:
+        code, out = self._run_cli("timer", "status")
+        self.assertEqual(code, 0)
+        self.assertIn("No active focus session", out)
+
+        code, out = self._run_cli("timer", "start", "API refactor", "--minutes", "25")
+        self.assertEqual(code, 0)
+        self.assertIn("Started focus session #1: API refactor (25m)", out)
+
+        code, out = self._run_cli("timer", "status")
+        self.assertEqual(code, 0)
+        self.assertIn("Active session #1: API refactor", out)
+
+        code, out = self._run_cli("timer", "stop", "--completed")
+        self.assertEqual(code, 0)
+        self.assertIn("Stopped session #1 (completed)", out)
+
+        code, out = self._run_cli("timer", "log", "Docs polish", "--minutes", "15")
+        self.assertEqual(code, 0)
+        self.assertIn("Logged session #2: Docs polish (15m)", out)
+
+        code, out = self._run_cli("timer", "list")
+        self.assertEqual(code, 0)
+        self.assertIn("Docs polish", out)
+        self.assertIn("API refactor", out)
+
 
 if __name__ == "__main__":
     unittest.main()
