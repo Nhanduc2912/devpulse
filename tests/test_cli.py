@@ -113,6 +113,40 @@ class CliTaskTests(unittest.TestCase):
         self.assertIn("Docs polish", out)
         self.assertIn("API refactor", out)
 
+    def test_note_cli_workflow(self) -> None:
+        code, out = self._run_cli(
+            "note",
+            "add",
+            "Daily log",
+            "--body",
+            "Implemented SQLite note persistence.",
+            "--tags",
+            "journal,sqlite",
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Saved note: Daily log [journal, sqlite]", out)
+
+        code, out = self._run_cli("note", "list")
+        self.assertEqual(code, 0)
+        self.assertIn("#1 Daily log", out)
+
+        code, out = self._run_cli("note", "search", "persistence")
+        self.assertEqual(code, 0)
+        self.assertIn("Daily log", out)
+
+        code, out = self._run_cli("note", "show", "1")
+        self.assertEqual(code, 0)
+        self.assertIn("# Daily log (#1)", out)
+        self.assertIn("Implemented SQLite note persistence.", out)
+
+        code, out = self._run_cli("note", "rm", "1")
+        self.assertEqual(code, 0)
+        self.assertIn("Deleted note #1.", out)
+
+        code, out = self._run_cli("note", "show", "1")
+        self.assertEqual(code, 1)
+        self.assertIn("not found", out)
+
 
 if __name__ == "__main__":
     unittest.main()

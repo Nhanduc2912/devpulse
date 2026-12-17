@@ -131,6 +131,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     timer_sub.add_parser("status", help="Show the currently active focus session.")
 
+    note_parser = subparsers.add_parser("note", help="Manage quick notes and journal.")
+    note_sub = note_parser.add_subparsers(dest="note_action", required=True)
+
+    note_add = note_sub.add_parser("add", help="Add a quick note.")
+    note_add.add_argument("title", help="Note title.")
+    note_add.add_argument("--body", default="", help="Markdown or plain-text note body.")
+    note_add.add_argument("--tags", default="", help="Comma-separated note tags.")
+
+    note_list = note_sub.add_parser("list", help="List notes.")
+    note_list.add_argument("--tag", default=None, help="Filter notes by tag.")
+
+    note_search = note_sub.add_parser("search", help="Search notes.")
+    note_search.add_argument("query", help="Search query for note title, body, or tags.")
+    note_search.add_argument("--tag", default=None, help="Optional tag filter.")
+
+    note_show = note_sub.add_parser("show", help="Show full note details.")
+    note_show.add_argument("note_id", type=int, help="Numeric note ID.")
+
+    note_rm = note_sub.add_parser("rm", help="Delete a note.")
+    note_rm.add_argument("note_id", type=int, help="Numeric note ID.")
+
     return parser
 
 
@@ -263,6 +284,55 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
     return 1
 
 
+def _print_notes(notes: list[object]) -> None:
+    for note in notes:
+        tag_str = f" [{', '.join(note.tags)}]" if note.tags else ""
+        print(f"#{note.id} {note.title}{tag_str} ({note.created_at})")
+
+
+def _handle_note(args: argparse.Namespace, storage: Storage) -> int:
+    if args.note_action == "add":
+        try:
+            note = storage.add_note(args.title, body=args.body, tags=args.tags)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        tag_str = f" [{', '.join(note.tags)}]" if note.tags else ""
+        print(f"[{note.id}] Saved note: {note.title}{tag_str}")
+        return 0
+    if args.note_action == "list":
+        notes = storage.list_notes(tag=args.tag)
+        if not notes:
+            print("No notes found.")
+            return 0
+        _print_notes(notes)
+        return 0
+    if args.note_action == "search":
+        notes = storage.list_notes(tag=args.tag, search=args.query)
+        if not notes:
+            print("No matching notes found.")
+            return 0
+        _print_notes(notes)
+        return 0
+    if args.note_action == "show":
+        note = storage.get_note(args.note_id)
+        if note is None:
+            print(f"Note #{args.note_id} not found.")
+            return 1
+        tag_str = f"Tags: {', '.join(note.tags)}\n" if note.tags else ""
+        print(f"# {note.title} (#{note.id})\nCreated: {note.created_at}\n{tag_str}")
+        if note.body:
+            print(note.body)
+        return 0
+    if args.note_action == "rm":
+        if storage.delete_note(args.note_id):
+            print(f"Deleted note #{args.note_id}.")
+            return 0
+        print(f"Note #{args.note_id} not found.")
+        return 1
+    return 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point."""
     parser = build_parser()
@@ -274,5 +344,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _handle_task(args, storage)
     if args.command == "timer":
         return _handle_timer(args, storage)
+    if args.command == "note":
+        return _handle_note(args, storage)
 
     return 1
