@@ -152,6 +152,26 @@ def build_parser() -> argparse.ArgumentParser:
     note_rm = note_sub.add_parser("rm", help="Delete a note.")
     note_rm.add_argument("note_id", type=int, help="Numeric note ID.")
 
+    snippet_parser = subparsers.add_parser("snippet", help="Manage code snippet vault.")
+    snippet_sub = snippet_parser.add_subparsers(dest="snippet_action", required=True)
+
+    snippet_add = snippet_sub.add_parser("add", help="Save a code snippet.")
+    snippet_add.add_argument("title", help="Snippet title.")
+    snippet_add.add_argument("--lang", required=True, help="Programming language.")
+    snippet_add.add_argument("--code", required=True, help="Snippet source code.")
+    snippet_add.add_argument("--tags", default="", help="Comma-separated snippet tags.")
+
+    snippet_list = snippet_sub.add_parser("list", help="List saved snippets.")
+    snippet_list.add_argument("--lang", default=None, help="Filter by language.")
+    snippet_list.add_argument("--tag", default=None, help="Filter by tag.")
+    snippet_list.add_argument("--search", default=None, help="Search title, code, or tags.")
+
+    snippet_get = snippet_sub.add_parser("get", help="Print a saved snippet.")
+    snippet_get.add_argument("snippet_id", type=int, help="Numeric snippet ID.")
+
+    snippet_rm = snippet_sub.add_parser("rm", help="Delete a snippet.")
+    snippet_rm.add_argument("snippet_id", type=int, help="Numeric snippet ID.")
+
     return parser
 
 
@@ -333,6 +353,51 @@ def _handle_note(args: argparse.Namespace, storage: Storage) -> int:
     return 1
 
 
+def _handle_snippet(args: argparse.Namespace, storage: Storage) -> int:
+    if args.snippet_action == "add":
+        try:
+            snippet = storage.add_snippet(
+                args.title,
+                language=args.lang,
+                code=args.code,
+                tags=args.tags,
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        tag_str = f" [{', '.join(snippet.tags)}]" if snippet.tags else ""
+        print(f"[{snippet.id}] Saved snippet ({snippet.language}): {snippet.title}{tag_str}")
+        return 0
+    if args.snippet_action == "list":
+        snippets = storage.list_snippets(
+            language=args.lang,
+            tag=args.tag,
+            search=args.search,
+        )
+        if not snippets:
+            print("No snippets found.")
+            return 0
+        for snippet in snippets:
+            tag_str = f" [{', '.join(snippet.tags)}]" if snippet.tags else ""
+            print(f"#{snippet.id} ({snippet.language}) {snippet.title}{tag_str}")
+        return 0
+    if args.snippet_action == "get":
+        snippet = storage.get_snippet(args.snippet_id)
+        if snippet is None:
+            print(f"Snippet #{args.snippet_id} not found.")
+            return 1
+        tag_str = f"Tags: {', '.join(snippet.tags)}\n" if snippet.tags else ""
+        print(f"# {snippet.title} ({snippet.language})\n{tag_str}{snippet.code}")
+        return 0
+    if args.snippet_action == "rm":
+        if storage.delete_snippet(args.snippet_id):
+            print(f"Deleted snippet #{args.snippet_id}.")
+            return 0
+        print(f"Snippet #{args.snippet_id} not found.")
+        return 1
+    return 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point."""
     parser = build_parser()
@@ -346,5 +411,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _handle_timer(args, storage)
     if args.command == "note":
         return _handle_note(args, storage)
+    if args.command == "snippet":
+        return _handle_snippet(args, storage)
 
     return 1

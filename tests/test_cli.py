@@ -147,6 +147,37 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("not found", out)
 
+    def test_snippet_cli_workflow(self) -> None:
+        code, out = self._run_cli(
+            "snippet",
+            "add",
+            "Read JSON",
+            "--lang",
+            "Python",
+            "--code",
+            "json.loads(text)",
+            "--tags",
+            "json,std",
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Saved snippet (python): Read JSON [json, std]", out)
+
+        code, out = self._run_cli("snippet", "list", "--lang", "python")
+        self.assertEqual(code, 0)
+        self.assertIn("#1 (python) Read JSON", out)
+
+        code, out = self._run_cli("snippet", "get", "1")
+        self.assertEqual(code, 0)
+        self.assertIn("json.loads(text)", out)
+
+        code, out = self._run_cli("snippet", "rm", "1")
+        self.assertEqual(code, 0)
+        self.assertIn("Deleted snippet #1.", out)
+
+        code, out = self._run_cli("snippet", "get", "1")
+        self.assertEqual(code, 1)
+        self.assertIn("not found", out)
+
 
 if __name__ == "__main__":
     unittest.main()
