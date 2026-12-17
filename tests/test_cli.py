@@ -48,6 +48,45 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Deleted task #1", out)
 
+    def test_task_tags_due_search_and_sort(self) -> None:
+        code, out = self._run_cli(
+            "task",
+            "add",
+            "Fix auth bug",
+            "--priority",
+            "high",
+            "--tags",
+            "auth,backend",
+            "--due",
+            "2026-12-25",
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("[auth, backend]", out)
+        self.assertIn("(due: 2026-12-25)", out)
+
+        self._run_cli("task", "add", "Refactor CSS", "--priority", "low", "--tags", "ui")
+
+        code, out = self._run_cli("task", "list", "--tag", "auth")
+        self.assertEqual(code, 0)
+        self.assertIn("Fix auth bug", out)
+        self.assertNotIn("Refactor CSS", out)
+
+        code, out = self._run_cli("task", "list", "--search", "refactor")
+        self.assertEqual(code, 0)
+        self.assertIn("Refactor CSS", out)
+        self.assertNotIn("Fix auth bug", out)
+
+        code, out = self._run_cli("task", "list", "--sort", "priority")
+        self.assertEqual(code, 0)
+        lines = [line for line in out.strip().splitlines() if line]
+        self.assertIn("Fix auth bug", lines[0])
+        self.assertIn("Refactor CSS", lines[1])
+
+    def test_task_add_invalid_due_returns_error(self) -> None:
+        code, out = self._run_cli("task", "add", "Bad task", "--due", "invalid-date")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", out)
+
 
 if __name__ == "__main__":
     unittest.main()
