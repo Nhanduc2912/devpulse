@@ -105,6 +105,30 @@ class Storage:
             ) from exc
         return cleaned
 
+    @staticmethod
+    def _serialize_tags(tags: Iterable[str] | str | None) -> tuple[tuple[str, ...], str]:
+        norm_tags = Storage._normalize_tags(tags)
+        return norm_tags, ",".join(norm_tags)
+
+    @staticmethod
+    def _deserialize_tags(raw: str | None) -> tuple[str, ...]:
+        if not raw:
+            return ()
+        return tuple(tag for tag in raw.split(",") if tag)
+
+    @staticmethod
+    def _row_to_task(row: sqlite3.Row) -> Task:
+        return Task(
+            id=row["id"],
+            title=row["title"],
+            priority=row["priority"],
+            status=row["status"],
+            created_at=row["created_at"],
+            completed_at=row["completed_at"],
+            tags=Storage._deserialize_tags(row["tags"]),
+            due_date=row["due_date"],
+        )
+
     def add_task(
         self,
         title: str,
@@ -118,9 +142,8 @@ class Storage:
             raise ValueError("Task title cannot be empty.")
         if priority not in {"low", "medium", "high"}:
             raise ValueError(f"Invalid priority: {priority}")
-        norm_tags = self._normalize_tags(tags)
+        norm_tags, tags_str = self._serialize_tags(tags)
         parsed_due = self._parse_due_date(due_date)
-        tags_str = ",".join(norm_tags)
         created_at = self._now_iso()
         with self._connect() as conn:
             cursor = conn.execute(
@@ -140,6 +163,18 @@ class Storage:
             tags=norm_tags,
             due_date=parsed_due,
         )
+
+    def get_task(self, task_id: int) -> Task | None:
+        """Fetch a single task by ID, or None if it does not exist."""
+        with self._connect() as conn:
+            row = conn.execute(
+                (
+                    "SELECT id, title, priority, status, tags, due_date, created_at, completed_at "
+                    "FROM tasks WHERE id = ?"
+                ),
+                (task_id,),
+            ).fetchone()
+        return self._row_to_task(row) if row is not None else None
 
     def list_tasks(
         self,
@@ -187,19 +222,7 @@ class Storage:
 
         with self._connect() as conn:
             rows = conn.execute(query, tuple(params)).fetchall()
-        return [
-            Task(
-                id=row["id"],
-                title=row["title"],
-                priority=row["priority"],
-                status=row["status"],
-                created_at=row["created_at"],
-                completed_at=row["completed_at"],
-                tags=tuple(t for t in row["tags"].split(",") if t),
-                due_date=row["due_date"],
-            )
-            for row in rows
-        ]
+        return [self._row_to_task(row) for row in rows]
 
     def complete_task(self, task_id: int) -> bool:
         """Mark a task as completed. Returns True if a row was updated."""

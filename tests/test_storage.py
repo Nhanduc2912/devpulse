@@ -123,6 +123,19 @@ class StorageTaskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.list_tasks(sort_by="unknown")
 
+    def test_get_task_and_tag_edge_cases(self) -> None:
+        self.assertIsNone(self.storage.get_task(999))
+        task = self.storage.add_task(
+            "Clean tags",
+            tags=["  API ", "", "cli", "api"],
+            due_date="   ",
+        )
+        fetched = self.storage.get_task(task.id)
+        self.assertIsNotNone(fetched)
+        assert fetched is not None
+        self.assertEqual(fetched.tags, ("api", "cli"))
+        self.assertIsNone(fetched.due_date)
+
 
 if __name__ == "__main__":
     unittest.main()
