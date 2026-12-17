@@ -178,6 +178,19 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("not found", out)
 
+    def test_cli_error_paths(self) -> None:
+        code, out = self._run_cli("timer", "stop")
+        self.assertEqual(code, 1)
+        self.assertIn("No active focus session", out)
+
+        code, out = self._run_cli("note", "add", "   ")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", out)
+
+        code, out = self._run_cli("snippet", "add", "Empty", "--lang", "py", "--code", " ")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", out)
+
 
 if __name__ == "__main__":
     unittest.main()
