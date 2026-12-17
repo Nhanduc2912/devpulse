@@ -40,6 +40,15 @@ CREATE TABLE IF NOT EXISTS notes (
     tags TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS snippets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    language TEXT NOT NULL,
+    code TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
 """
 
 
@@ -77,6 +86,18 @@ class Note:
     id: int
     title: str
     body: str
+    created_at: str
+    tags: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Snippet:
+    """Represents a reusable code snippet in the vault."""
+
+    id: int
+    title: str
+    language: str
+    code: str
     created_at: str
     tags: tuple[str, ...] = ()
 
@@ -487,4 +508,98 @@ class Storage:
         """Delete a note by ID. Returns True if removed."""
         with self._connect() as conn:
             cursor = conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+            return cursor.rowcount > 0
+
+    @staticmethod
+    def _row_to_snippet(row: sqlite3.Row) -> Snippet:
+        return Snippet(
+            id=row["id"],
+            title=row["title"],
+            language=row["language"],
+            code=row["code"],
+            created_at=row["created_at"],
+            tags=Storage._deserialize_tags(row["tags"]),
+        )
+
+    def add_snippet(
+        self,
+        title: str,
+        language: str,
+        code: str,
+        tags: Iterable[str] | str = (),
+    ) -> Snippet:
+        """Create and persist a code snippet."""
+        cleaned_title = title.strip()
+        if not cleaned_title:
+            raise ValueError("Snippet title cannot be empty.")
+        cleaned_lang = language.strip().lower()
+        if not cleaned_lang:
+            raise ValueError("Snippet language cannot be empty.")
+        if not code.strip():
+            raise ValueError("Snippet code cannot be empty.")
+        norm_tags, tags_str = self._serialize_tags(tags)
+        created_at = self._now_iso()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                (
+                    "INSERT INTO snippets (title, language, code, tags, created_at) "
+                    "VALUES (?, ?, ?, ?, ?)"
+                ),
+                (cleaned_title, cleaned_lang, code, tags_str, created_at),
+            )
+            snippet_id = int(cursor.lastrowid)
+        return Snippet(
+            id=snippet_id,
+            title=cleaned_title,
+            language=cleaned_lang,
+            code=code,
+            created_at=created_at,
+            tags=norm_tags,
+        )
+
+    def list_snippets(
+        self,
+        language: str | None = None,
+        tag: str | None = None,
+        search: str | None = None,
+    ) -> list[Snippet]:
+        """Return snippets ordered newest first, optionally filtered."""
+        query = "SELECT id, title, language, code, tags, created_at FROM snippets"
+        conditions: list[str] = []
+        params: list[object] = []
+
+        if language is not None and language.strip():
+            conditions.append("LOWER(language) = ?")
+            params.append(language.strip().lower())
+        if tag is not None and tag.strip():
+            conditions.append("(',' || tags || ',') LIKE ?")
+            params.append(f"%,{tag.strip().lower()},%")
+        if search is not None and search.strip():
+            needle = f"%{search.strip().lower()}%"
+            conditions.append(
+                "(LOWER(title) LIKE ? OR LOWER(code) LIKE ? OR LOWER(tags) LIKE ?)"
+            )
+            params.extend([needle, needle, needle])
+
+        if conditions:
+            query += " WHERE " + " AND ".join(conditions)
+        query += " ORDER BY id DESC"
+
+        with self._connect() as conn:
+            rows = conn.execute(query, tuple(params)).fetchall()
+        return [self._row_to_snippet(row) for row in rows]
+
+    def get_snippet(self, snippet_id: int) -> Snippet | None:
+        """Fetch a snippet by ID."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, title, language, code, tags, created_at FROM snippets WHERE id = ?",
+                (snippet_id,),
+            ).fetchone()
+        return self._row_to_snippet(row) if row is not None else None
+
+    def delete_snippet(self, snippet_id: int) -> bool:
+        """Delete a snippet by ID. Returns True if removed."""
+        with self._connect() as conn:
+            cursor = conn.execute("DELETE FROM snippets WHERE id = ?", (snippet_id,))
             return cursor.rowcount > 0
