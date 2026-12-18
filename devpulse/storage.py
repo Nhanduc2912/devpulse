@@ -757,3 +757,71 @@ class Storage:
         with self._connect() as conn:
             rows = conn.execute(query, params).fetchall()
         return [self._row_to_habit_log(row) for row in rows]
+
+    @staticmethod
+    def _compute_habit_streak(
+        habit: Habit, logged_dates: Iterable[str], ref_date: date
+    ) -> HabitStreak:
+        parsed_dates = sorted(
+            {date.fromisoformat(d) for d in logged_dates if date.fromisoformat(d) <= ref_date}
+        )
+        date_set = set(parsed_dates)
+        checked_today = ref_date in date_set
+
+        longest_streak = 0
+        run = 0
+        prev: date | None = None
+        for d in parsed_dates:
+            if prev is not None and (d - prev) == timedelta(days=1):
+                run += 1
+            else:
+                run = 1
+            if run > longest_streak:
+                longest_streak = run
+            prev = d
+
+        current_streak = 0
+        cursor: date | None = None
+        if ref_date in date_set:
+            cursor = ref_date
+        elif (ref_date - timedelta(days=1)) in date_set:
+            cursor = ref_date - timedelta(days=1)
+
+        while cursor is not None and cursor in date_set:
+            current_streak += 1
+            cursor -= timedelta(days=1)
+
+        return HabitStreak(
+            habit=habit,
+            current_streak=current_streak,
+            longest_streak=longest_streak,
+            total_checkins=len(parsed_dates),
+            checked_today=checked_today,
+            last_checked_date=parsed_dates[-1].isoformat() if parsed_dates else None,
+        )
+
+    def get_habit_streak(self, habit_id: int, as_of: str | None = None) -> HabitStreak:
+        """Compute current and longest streak metrics for a single habit."""
+        habit = self.get_habit(habit_id)
+        if habit is None:
+            raise ValueError(f"Habit #{habit_id} not found.")
+        parsed = self._parse_iso_date(as_of, field_name="date")
+        ref_date = date.fromisoformat(parsed) if parsed else datetime.now(timezone.utc).date()
+        logs = self.list_habit_logs(habit_id=habit_id)
+        return self._compute_habit_streak(habit, (log.logged_date for log in logs), ref_date)
+
+    def list_habit_streaks(self, as_of: str | None = None) -> list[HabitStreak]:
+        """Compute streak metrics for all tracked habits."""
+        parsed = self._parse_iso_date(as_of, field_name="date")
+        ref_date = date.fromisoformat(parsed) if parsed else datetime.now(timezone.utc).date()
+        habits = self.list_habits()
+        if not habits:
+            return []
+        logs = self.list_habit_logs()
+        by_habit: dict[int, list[str]] = {}
+        for log in logs:
+            by_habit.setdefault(log.habit_id, []).append(log.logged_date)
+        return [
+            self._compute_habit_streak(habit, by_habit.get(habit.id, ()), ref_date)
+            for habit in habits
+        ]

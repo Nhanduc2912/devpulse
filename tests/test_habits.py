@@ -1,0 +1,101 @@
+"""Unit tests for DevPulse habit tracking and streak calculations."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from devpulse.storage import Storage
+
+
+class StorageHabitTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.storage = Storage(Path(self.tmp_dir.name) / "habits.db")
+
+    def tearDown(self) -> None:
+        self.tmp_dir.cleanup()
+
+    def test_add_get_list_and_delete_habits(self) -> None:
+        h1 = self.storage.add_habit("Daily coding", target_per_week=7)
+        h2 = self.storage.add_habit("Read tech docs", target_per_week=5)
+
+        habits = self.storage.list_habits()
+        self.assertEqual([h.id for h in habits], [h1.id, h2.id])
+        self.assertEqual(h2.target_per_week, 5)
+
+        fetched = self.storage.get_habit(h1.id)
+        self.assertIsNotNone(fetched)
+        assert fetched is not None
+        self.assertEqual(fetched.name, "Daily coding")
+
+        self.storage.check_habit(h1.id, on_date="2026-12-18")
+        self.assertTrue(self.storage.delete_habit(h1.id))
+        self.assertFalse(self.storage.delete_habit(h1.id))
+        self.assertEqual(self.storage.list_habit_logs(h1.id), [])
+
+    def test_habit_validation_and_duplicate_name_raise(self) -> None:
+        with self.assertRaises(ValueError):
+            self.storage.add_habit("   ")
+        with self.assertRaises(ValueError):
+            self.storage.add_habit("Bad target", target_per_week=0)
+        with self.assertRaises(ValueError):
+            self.storage.add_habit("Bad target", target_per_week=8)
+
+        self.storage.add_habit("Code Review")
+        with self.assertRaises(ValueError):
+            self.storage.add_habit("code review")
+
+    def test_check_habit_is_idempotent_per_date(self) -> None:
+        habit = self.storage.add_habit("Write tests")
+        created1, day1 = self.storage.check_habit(habit.id, on_date="2026-12-18")
+        created2, day2 = self.storage.check_habit(habit.id, on_date="2026-12-18")
+        self.assertTrue(created1)
+        self.assertFalse(created2)
+        self.assertEqual(day1, "2026-12-18")
+        self.assertEqual(day2, "2026-12-18")
+        self.assertEqual(len(self.storage.list_habit_logs(habit.id)), 1)
+
+        with self.assertRaises(ValueError):
+            self.storage.check_habit(999, on_date="2026-12-18")
+        with self.assertRaises(ValueError):
+            self.storage.check_habit(habit.id, on_date="2026-99-99")
+
+    def test_streak_calculations(self) -> None:
+        habit = self.storage.add_habit("Commit code")
+        # Previous 4-day streak (Dec 10..13), gap on Dec 14, active 3-day streak (Dec 15..17)
+        for day in (
+            "2026-12-10",
+            "2026-12-11",
+            "2026-12-12",
+            "2026-12-13",
+            "2026-12-15",
+            "2026-12-16",
+            "2026-12-17",
+        ):
+            self.storage.check_habit(habit.id, on_date=day)
+
+        # As of Dec 18 (not yet checked in today): yesterday streak of 3 is still active
+        streak_dec18 = self.storage.get_habit_streak(habit.id, as_of="2026-12-18")
+        self.assertEqual(streak_dec18.current_streak, 3)
+        self.assertEqual(streak_dec18.longest_streak, 4)
+        self.assertEqual(streak_dec18.total_checkins, 7)
+        self.assertFalse(streak_dec18.checked_today)
+        self.assertEqual(streak_dec18.last_checked_date, "2026-12-17")
+
+        # As of Dec 19 without new check-in: current streak drops to 0
+        streak_dec19 = self.storage.get_habit_streak(habit.id, as_of="2026-12-19")
+        self.assertEqual(streak_dec19.current_streak, 0)
+        self.assertEqual(streak_dec19.longest_streak, 4)
+
+        # Check in on Dec 18 -> current streak becomes 4
+        self.storage.check_habit(habit.id, on_date="2026-12-18")
+        all_streaks = self.storage.list_habit_streaks(as_of="2026-12-18")
+        self.assertEqual(len(all_streaks), 1)
+        self.assertEqual(all_streaks[0].current_streak, 4)
+        self.assertTrue(all_streaks[0].checked_today)
+
+
+if __name__ == "__main__":
+    unittest.main()
