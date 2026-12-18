@@ -15,6 +15,7 @@ from devpulse.export import (
     export_snapshot,
     export_stats,
 )
+from devpulse.formatting import render_table, supports_color
 from devpulse.storage import Storage
 
 
@@ -75,6 +76,11 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["newest", "priority", "due"],
         default="newest",
         help="Sort order for task listing.",
+    )
+    list_cmd.add_argument(
+        "--table",
+        action="store_true",
+        help="Render tasks as an aligned table.",
     )
 
     done_cmd = task_sub.add_parser("done", help="Mark a task as completed.")
@@ -215,6 +221,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional reference date in YYYY-MM-DD format.",
     )
+    habit_streak.add_argument(
+        "--table",
+        action="store_true",
+        help="Render habit streaks as an aligned table.",
+    )
 
     habit_rm = habit_sub.add_parser("rm", help="Delete a habit.")
     habit_rm.add_argument("habit_id", type=int, help="Numeric habit ID.")
@@ -234,6 +245,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--end-date",
         default=None,
         help="Window end date in YYYY-MM-DD format (default: today UTC).",
+    )
+    stats_weekly.add_argument(
+        "--breakdown",
+        action="store_true",
+        help="Include per-day breakdown table.",
     )
 
     stats_export = stats_sub.add_parser("export", help="Export daily or weekly stats.")
@@ -315,6 +331,26 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
         )
         if not tasks:
             print("No tasks found.")
+            return 0
+        if args.table:
+            rows = [
+                [
+                    task.id,
+                    task.status,
+                    task.priority,
+                    task.title,
+                    ", ".join(task.tags) or "-",
+                    task.due_date or "-",
+                ]
+                for task in tasks
+            ]
+            print(
+                render_table(
+                    ["ID", "Status", "Priority", "Title", "Tags", "Due"],
+                    rows,
+                    use_color=supports_color(),
+                )
+            )
             return 0
         for task in tasks:
             mark = "x" if task.status == "done" else " "
@@ -545,6 +581,26 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
         if not streaks:
             print("No habits found.")
             return 0
+        if args.table:
+            rows = [
+                [
+                    item.habit.id,
+                    item.habit.name,
+                    f"{item.current_streak}d",
+                    f"{item.longest_streak}d",
+                    item.total_checkins,
+                    "yes" if item.checked_today else "no",
+                ]
+                for item in streaks
+            ]
+            print(
+                render_table(
+                    ["ID", "Habit", "Current", "Longest", "Total", "Today"],
+                    rows,
+                    use_color=supports_color(),
+                )
+            )
+            return 0
         for item in streaks:
             today_flag = "yes" if item.checked_today else "no"
             print(
@@ -588,6 +644,26 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
         print(
             f"  Habits: {stats.habit_checkins} check-ins across {stats.active_habits} tracked"
         )
+        if args.breakdown:
+            rows = [
+                [
+                    day.date,
+                    day.tasks_completed,
+                    day.focus_minutes,
+                    day.notes_created,
+                    day.snippets_created,
+                    day.habit_checkins,
+                ]
+                for day in stats.days
+            ]
+            print()
+            print(
+                render_table(
+                    ["Date", "Tasks Done", "Focus (m)", "Notes", "Snippets", "Habits"],
+                    rows,
+                    use_color=supports_color(),
+                )
+            )
         return 0
     if args.stats_action == "export":
         try:

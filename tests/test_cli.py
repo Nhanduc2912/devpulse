@@ -269,6 +269,19 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("tasks_created,tasks_completed", out)
 
+        code, out = self._run_cli("task", "list", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("ID | Status | Priority", out)
+
+        code, out = self._run_cli("habit", "streak", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("ID | Habit", out)
+
+        code, out = self._run_cli("stats", "weekly", "--breakdown")
+        self.assertEqual(code, 0)
+        self.assertIn("Date", out)
+        self.assertIn("Tasks Done", out)
+
 
 if __name__ == "__main__":
     unittest.main()
