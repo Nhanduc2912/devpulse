@@ -282,6 +282,15 @@ class CliTaskTests(unittest.TestCase):
         self.assertIn("Date", out)
         self.assertIn("Tasks Done", out)
 
+    def test_completion_cli_command(self) -> None:
+        code, out = self._run_cli("completion", "bash")
+        self.assertEqual(code, 0)
+        self.assertIn("_devpulse_completions", out)
+
+        code, out = self._run_cli("completion", "powershell")
+        self.assertEqual(code, 0)
+        self.assertIn("Register-ArgumentCompleter", out)
+
 
 if __name__ == "__main__":
     unittest.main()
