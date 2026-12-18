@@ -1,0 +1,103 @@
+"""Unit tests for DevPulse productivity analytics."""
+
+from __future__ import annotations
+
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from devpulse.analytics import compute_daily_stats, compute_weekly_stats
+from devpulse.storage import Storage
+
+
+class AnalyticsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmp_dir.name) / "analytics.db"
+        self.storage = Storage(self.db_path)
+
+    def tearDown(self) -> None:
+        self.tmp_dir.cleanup()
+
+    def _seed_dated_records(self) -> None:
+        t1 = self.storage.add_task("Ship analytics")
+        t2 = self.storage.add_task("Write tests")
+        self.storage.complete_task(t1.id)
+        s1 = self.storage.log_session("Deep focus", duration_minutes=45, task_id=t1.id)
+        s2 = self.storage.log_session("Earlier focus", duration_minutes=30)
+        n1 = self.storage.add_note("Design memo", body="Keep metrics clean")
+        sn1 = self.storage.add_snippet("List comp", language="python", code="[x for x in xs]")
+        h1 = self.storage.add_habit("Daily code")
+        self.storage.check_habit(h1.id, on_date="2026-12-18")
+        self.storage.check_habit(h1.id, on_date="2026-12-15")
+        self.storage.check_habit(h1.id, on_date="2026-12-01")  # outside 7-day window
+
+        conn = sqlite3.connect(self.db_path)
+        conn.execute(
+            "UPDATE tasks SET created_at = '2026-12-18T10:00:00+00:00', "
+            "completed_at = '2026-12-18T11:00:00+00:00' WHERE id = ?",
+            (t1.id,),
+        )
+        conn.execute(
+            "UPDATE tasks SET created_at = '2026-12-15T09:00:00+00:00' WHERE id = ?",
+            (t2.id,),
+        )
+        conn.execute(
+            "UPDATE focus_sessions SET started_at = '2026-12-18T12:00:00+00:00', "
+            "ended_at = '2026-12-18T12:45:00+00:00' WHERE id = ?",
+            (s1.id,),
+        )
+        conn.execute(
+            "UPDATE focus_sessions SET started_at = '2026-12-14T14:00:00+00:00', "
+            "ended_at = '2026-12-14T14:30:00+00:00' WHERE id = ?",
+            (s2.id,),
+        )
+        conn.execute(
+            "UPDATE notes SET created_at = '2026-12-18T13:00:00+00:00' WHERE id = ?",
+            (n1.id,),
+        )
+        conn.execute(
+            "UPDATE snippets SET created_at = '2026-12-16T08:00:00+00:00' WHERE id = ?",
+            (sn1.id,),
+        )
+        conn.commit()
+        conn.close()
+
+    def test_compute_daily_stats(self) -> None:
+        self._seed_dated_records()
+        daily = compute_daily_stats(self.storage, target_date="2026-12-18")
+        self.assertEqual(daily.date, "2026-12-18")
+        self.assertEqual(daily.tasks_created, 1)
+        self.assertEqual(daily.tasks_completed, 1)
+        self.assertEqual(daily.focus_sessions, 1)
+        self.assertEqual(daily.focus_minutes, 45)
+        self.assertEqual(daily.notes_created, 1)
+        self.assertEqual(daily.snippets_created, 0)
+        self.assertEqual(daily.habit_checkins, 1)
+        self.assertEqual(daily.to_dict()["focus_minutes"], 45)
+
+    def test_compute_weekly_stats(self) -> None:
+        self._seed_dated_records()
+        weekly = compute_weekly_stats(self.storage, end_date="2026-12-18")
+        self.assertEqual(weekly.start_date, "2026-12-12")
+        self.assertEqual(weekly.end_date, "2026-12-18")
+        self.assertEqual(len(weekly.days), 7)
+        self.assertEqual(weekly.tasks_created, 2)
+        self.assertEqual(weekly.tasks_completed, 1)
+        self.assertEqual(weekly.focus_sessions, 2)
+        self.assertEqual(weekly.focus_minutes, 75)
+        self.assertEqual(weekly.notes_created, 1)
+        self.assertEqual(weekly.snippets_created, 1)
+        self.assertEqual(weekly.habit_checkins, 2)
+        self.assertEqual(weekly.active_habits, 1)
+
+    def test_invalid_date_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            compute_daily_stats(self.storage, target_date="not-a-date")
+        with self.assertRaises(ValueError):
+            compute_weekly_stats(self.storage, end_date="2026-02-31")
+
+
+if __name__ == "__main__":
+    unittest.main()
