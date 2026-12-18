@@ -1,0 +1,82 @@
+"""Unit tests for DevPulse export utilities."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from devpulse.analytics import compute_daily_stats, compute_weekly_stats
+from devpulse.export import export_snapshot, export_stats
+from devpulse.storage import Storage
+
+
+class ExportTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp_dir.name)
+        self.storage = Storage(self.base / "export.db")
+        self.storage.add_task("Implement export", priority="high", tags="cli,export")
+        self.storage.log_session("Build exporter", duration_minutes=25)
+        self.storage.add_note("Export design", body="Support JSON, CSV, MD", tags="docs")
+        self.storage.add_snippet("Hello", language="python", code="print('hi')")
+        h = self.storage.add_habit("Daily code")
+        self.storage.check_habit(h.id, on_date="2026-12-18")
+
+    def tearDown(self) -> None:
+        self.tmp_dir.cleanup()
+
+    def test_export_snapshot_json_csv_and_markdown(self) -> None:
+        json_out = export_snapshot(self.storage, fmt="json")
+        parsed = json.loads(json_out)
+        self.assertEqual(len(parsed["tasks"]), 1)
+        self.assertEqual(len(parsed["sessions"]), 1)
+        self.assertEqual(len(parsed["notes"]), 1)
+        self.assertEqual(len(parsed["snippets"]), 1)
+        self.assertEqual(len(parsed["habits"]), 1)
+
+        csv_out = export_snapshot(self.storage, fmt="csv")
+        rows = list(csv.reader(io.StringIO(csv_out)))
+        self.assertEqual(rows[0][0], "entity")
+        self.assertEqual([r[0] for r in rows[1:]], ["task", "session", "note", "snippet", "habit"])
+
+        md_out = export_snapshot(self.storage, fmt="md")
+        self.assertIn("# DevPulse Export", md_out)
+        self.assertIn("## Tasks", md_out)
+        self.assertIn("```python", md_out)
+
+    def test_export_snapshot_filtered_and_to_file(self) -> None:
+        target = self.base / "backups" / "tasks.json"
+        export_snapshot(self.storage, fmt="json", entity="tasks", output_path=target)
+        self.assertTrue(target.exists())
+        data = json.loads(target.read_text(encoding="utf-8"))
+        self.assertIn("tasks", data)
+        self.assertNotIn("notes", data)
+
+    def test_export_stats_formats_and_validation(self) -> None:
+        daily = compute_daily_stats(self.storage, target_date="2026-12-18")
+        weekly = compute_weekly_stats(self.storage, end_date="2026-12-18")
+
+        daily_json = json.loads(export_stats(daily, fmt="json"))
+        self.assertEqual(daily_json["habit_checkins"], 1)
+
+        weekly_csv = export_stats(weekly, fmt="csv")
+        csv_rows = list(csv.reader(io.StringIO(weekly_csv)))
+        self.assertEqual(len(csv_rows), 8)  # header + 7 days
+
+        weekly_md = export_stats(weekly, fmt="md")
+        self.assertIn("# Weekly Stats", weekly_md)
+
+        with self.assertRaises(ValueError):
+            export_snapshot(self.storage, fmt="xml")
+        with self.assertRaises(ValueError):
+            export_snapshot(self.storage, fmt="json", entity="unknown")
+        with self.assertRaises(ValueError):
+            export_stats(daily, fmt="yaml")
+
+
+if __name__ == "__main__":
+    unittest.main()
