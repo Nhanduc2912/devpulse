@@ -172,6 +172,45 @@ def build_parser() -> argparse.ArgumentParser:
     snippet_rm = snippet_sub.add_parser("rm", help="Delete a snippet.")
     snippet_rm.add_argument("snippet_id", type=int, help="Numeric snippet ID.")
 
+    habit_parser = subparsers.add_parser("habit", help="Manage daily habits and streaks.")
+    habit_sub = habit_parser.add_subparsers(dest="habit_action", required=True)
+
+    habit_add = habit_sub.add_parser("add", help="Add a tracked habit.")
+    habit_add.add_argument("name", help="Habit name.")
+    habit_add.add_argument(
+        "--target",
+        type=int,
+        default=7,
+        help="Target check-ins per week (1-7, default: 7).",
+    )
+
+    habit_sub.add_parser("list", help="List tracked habits.")
+
+    habit_check = habit_sub.add_parser("check", help="Check in a habit for today or a date.")
+    habit_check.add_argument("habit_id", type=int, help="Numeric habit ID.")
+    habit_check.add_argument(
+        "--date",
+        default=None,
+        help="Optional check-in date in YYYY-MM-DD format.",
+    )
+
+    habit_streak = habit_sub.add_parser("streak", help="Show habit streaks.")
+    habit_streak.add_argument(
+        "habit_id",
+        nargs="?",
+        type=int,
+        default=None,
+        help="Optional numeric habit ID.",
+    )
+    habit_streak.add_argument(
+        "--as-of",
+        default=None,
+        help="Optional reference date in YYYY-MM-DD format.",
+    )
+
+    habit_rm = habit_sub.add_parser("rm", help="Delete a habit.")
+    habit_rm.add_argument("habit_id", type=int, help="Numeric habit ID.")
+
     return parser
 
 
@@ -398,6 +437,63 @@ def _handle_snippet(args: argparse.Namespace, storage: Storage) -> int:
     return 1
 
 
+def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
+    if args.habit_action == "add":
+        try:
+            habit = storage.add_habit(args.name, target_per_week=args.target)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        print(
+            f"[{habit.id}] Added habit: {habit.name} (target: {habit.target_per_week}/week)"
+        )
+        return 0
+    if args.habit_action == "list":
+        habits = storage.list_habits()
+        if not habits:
+            print("No habits found.")
+            return 0
+        for habit in habits:
+            print(f"#{habit.id} {habit.name} (target: {habit.target_per_week}/week)")
+        return 0
+    if args.habit_action == "check":
+        try:
+            created, check_date = storage.check_habit(args.habit_id, on_date=args.date)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        verb = "Checked in" if created else "Already checked in"
+        print(f"{verb} habit #{args.habit_id} for {check_date}.")
+        return 0
+    if args.habit_action == "streak":
+        try:
+            if args.habit_id is not None:
+                streaks = [storage.get_habit_streak(args.habit_id, as_of=args.as_of)]
+            else:
+                streaks = storage.list_habit_streaks(as_of=args.as_of)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        if not streaks:
+            print("No habits found.")
+            return 0
+        for item in streaks:
+            today_flag = "yes" if item.checked_today else "no"
+            print(
+                f"#{item.habit.id} {item.habit.name}: "
+                f"current {item.current_streak}d, longest {item.longest_streak}d, "
+                f"total {item.total_checkins} (today: {today_flag})"
+            )
+        return 0
+    if args.habit_action == "rm":
+        if storage.delete_habit(args.habit_id):
+            print(f"Deleted habit #{args.habit_id}.")
+            return 0
+        print(f"Habit #{args.habit_id} not found.")
+        return 1
+    return 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point."""
     parser = build_parser()
@@ -413,5 +509,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _handle_note(args, storage)
     if args.command == "snippet":
         return _handle_snippet(args, storage)
+    if args.command == "habit":
+        return _handle_habit(args, storage)
 
     return 1

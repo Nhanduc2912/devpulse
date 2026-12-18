@@ -191,6 +191,39 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Error:", out)
 
+        code, out = self._run_cli("habit", "check", "999")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", out)
+
+    def test_habit_cli_workflow(self) -> None:
+        code, out = self._run_cli("habit", "add", "Daily coding", "--target", "6")
+        self.assertEqual(code, 0)
+        self.assertIn("Added habit: Daily coding (target: 6/week)", out)
+
+        code, out = self._run_cli("habit", "list")
+        self.assertEqual(code, 0)
+        self.assertIn("#1 Daily coding (target: 6/week)", out)
+
+        code, out = self._run_cli("habit", "check", "1", "--date", "2026-12-17")
+        self.assertEqual(code, 0)
+        self.assertIn("Checked in habit #1 for 2026-12-17", out)
+
+        code, out = self._run_cli("habit", "check", "1", "--date", "2026-12-18")
+        self.assertEqual(code, 0)
+        self.assertIn("Checked in habit #1 for 2026-12-18", out)
+
+        code, out = self._run_cli("habit", "check", "1", "--date", "2026-12-18")
+        self.assertEqual(code, 0)
+        self.assertIn("Already checked in habit #1 for 2026-12-18", out)
+
+        code, out = self._run_cli("habit", "streak", "1", "--as-of", "2026-12-18")
+        self.assertEqual(code, 0)
+        self.assertIn("current 2d, longest 2d, total 2 (today: yes)", out)
+
+        code, out = self._run_cli("habit", "rm", "1")
+        self.assertEqual(code, 0)
+        self.assertIn("Deleted habit #1.", out)
+
 
 if __name__ == "__main__":
     unittest.main()
