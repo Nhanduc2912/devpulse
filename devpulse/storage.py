@@ -114,6 +114,7 @@ class Storage:
     def _connect(self) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
         try:
             yield conn
             conn.commit()
@@ -153,21 +154,58 @@ class Storage:
         return tuple(result)
 
     @staticmethod
-    def _parse_due_date(due_date: str | None) -> str | None:
-        if due_date is None:
+    def _parse_iso_date(raw: str | None, field_name: str = "date") -> str | None:
+        if raw is None:
             return None
-        cleaned = due_date.strip()
+        cleaned = raw.strip()
         if not cleaned:
             return None
         if len(cleaned) != 10:
-            raise ValueError(f"Invalid due date (expected YYYY-MM-DD): {due_date}")
+            raise ValueError(f"Invalid {field_name} (expected YYYY-MM-DD): {raw}")
         try:
             date.fromisoformat(cleaned)
         except ValueError as exc:
             raise ValueError(
-                f"Invalid due date (expected YYYY-MM-DD): {due_date}"
+                f"Invalid {field_name} (expected YYYY-MM-DD): {raw}"
             ) from exc
         return cleaned
+
+    @staticmethod
+    def _parse_due_date(due_date: str | None) -> str | None:
+        return Storage._parse_iso_date(due_date, field_name="due date")
+
+    @staticmethod
+    def _build_filtered_query(
+        base_query: str,
+        order_clause: str,
+        *,
+        exact_filters: Iterable[tuple[str, object]] = (),
+        tag: str | None = None,
+        search: str | None = None,
+        search_columns: tuple[str, ...] = (),
+    ) -> tuple[str, tuple[object, ...]]:
+        conditions: list[str] = []
+        params: list[object] = []
+
+        for expr, value in exact_filters:
+            conditions.append(expr)
+            params.append(value)
+
+        if tag is not None and tag.strip():
+            conditions.append("(',' || tags || ',') LIKE ?")
+            params.append(f"%,{tag.strip().lower()},%")
+
+        if search is not None and search.strip() and search_columns:
+            needle = f"%{search.strip().lower()}%"
+            like_group = " OR ".join(f"LOWER({col}) LIKE ?" for col in search_columns)
+            conditions.append(f"({like_group})")
+            params.extend([needle] * len(search_columns))
+
+        query = base_query
+        if conditions:
+            query += " WHERE " + " AND ".join(conditions)
+        query += " " + order_clause
+        return query, tuple(params)
 
     @staticmethod
     def _serialize_tags(tags: Iterable[str] | str | None) -> tuple[tuple[str, ...], str]:
@@ -262,30 +300,21 @@ class Storage:
         if sort_by not in order_clauses:
             raise ValueError(f"Invalid sort order: {sort_by}")
 
-        query = (
-            "SELECT id, title, priority, status, tags, due_date, created_at, completed_at "
-            "FROM tasks"
-        )
-        conditions: list[str] = []
-        params: list[object] = []
-
+        exact_filters: list[tuple[str, object]] = []
         if status is not None:
-            conditions.append("status = ?")
-            params.append(status)
-        if tag is not None and tag.strip():
-            conditions.append("(',' || tags || ',') LIKE ?")
-            params.append(f"%,{tag.strip().lower()},%")
-        if search is not None and search.strip():
-            needle = f"%{search.strip().lower()}%"
-            conditions.append("(LOWER(title) LIKE ? OR LOWER(tags) LIKE ?)")
-            params.extend([needle, needle])
+            exact_filters.append(("status = ?", status))
 
-        if conditions:
-            query += " WHERE " + " AND ".join(conditions)
-        query += " " + order_clauses[sort_by]
+        query, params = self._build_filtered_query(
+            "SELECT id, title, priority, status, tags, due_date, created_at, completed_at FROM tasks",
+            order_clauses[sort_by],
+            exact_filters=exact_filters,
+            tag=tag,
+            search=search,
+            search_columns=("title", "tags"),
+        )
 
         with self._connect() as conn:
-            rows = conn.execute(query, tuple(params)).fetchall()
+            rows = conn.execute(query, params).fetchall()
         return [self._row_to_task(row) for row in rows]
 
     def complete_task(self, task_id: int) -> bool:
@@ -473,26 +502,16 @@ class Storage:
         self, tag: str | None = None, search: str | None = None
     ) -> list[Note]:
         """Return notes ordered newest first, optionally filtered by tag or search text."""
-        query = "SELECT id, title, body, tags, created_at FROM notes"
-        conditions: list[str] = []
-        params: list[object] = []
-
-        if tag is not None and tag.strip():
-            conditions.append("(',' || tags || ',') LIKE ?")
-            params.append(f"%,{tag.strip().lower()},%")
-        if search is not None and search.strip():
-            needle = f"%{search.strip().lower()}%"
-            conditions.append(
-                "(LOWER(title) LIKE ? OR LOWER(body) LIKE ? OR LOWER(tags) LIKE ?)"
-            )
-            params.extend([needle, needle, needle])
-
-        if conditions:
-            query += " WHERE " + " AND ".join(conditions)
-        query += " ORDER BY id DESC"
+        query, params = self._build_filtered_query(
+            "SELECT id, title, body, tags, created_at FROM notes",
+            "ORDER BY id DESC",
+            tag=tag,
+            search=search,
+            search_columns=("title", "body", "tags"),
+        )
 
         with self._connect() as conn:
-            rows = conn.execute(query, tuple(params)).fetchall()
+            rows = conn.execute(query, params).fetchall()
         return [self._row_to_note(row) for row in rows]
 
     def get_note(self, note_id: int) -> Note | None:
@@ -564,29 +583,21 @@ class Storage:
         search: str | None = None,
     ) -> list[Snippet]:
         """Return snippets ordered newest first, optionally filtered."""
-        query = "SELECT id, title, language, code, tags, created_at FROM snippets"
-        conditions: list[str] = []
-        params: list[object] = []
-
+        exact_filters: list[tuple[str, object]] = []
         if language is not None and language.strip():
-            conditions.append("LOWER(language) = ?")
-            params.append(language.strip().lower())
-        if tag is not None and tag.strip():
-            conditions.append("(',' || tags || ',') LIKE ?")
-            params.append(f"%,{tag.strip().lower()},%")
-        if search is not None and search.strip():
-            needle = f"%{search.strip().lower()}%"
-            conditions.append(
-                "(LOWER(title) LIKE ? OR LOWER(code) LIKE ? OR LOWER(tags) LIKE ?)"
-            )
-            params.extend([needle, needle, needle])
+            exact_filters.append(("LOWER(language) = ?", language.strip().lower()))
 
-        if conditions:
-            query += " WHERE " + " AND ".join(conditions)
-        query += " ORDER BY id DESC"
+        query, params = self._build_filtered_query(
+            "SELECT id, title, language, code, tags, created_at FROM snippets",
+            "ORDER BY id DESC",
+            exact_filters=exact_filters,
+            tag=tag,
+            search=search,
+            search_columns=("title", "code", "tags"),
+        )
 
         with self._connect() as conn:
-            rows = conn.execute(query, tuple(params)).fetchall()
+            rows = conn.execute(query, params).fetchall()
         return [self._row_to_snippet(row) for row in rows]
 
     def get_snippet(self, snippet_id: int) -> Snippet | None:
