@@ -248,6 +248,27 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Error:", out)
 
+    def test_export_cli_workflow(self) -> None:
+        self._run_cli("task", "add", "Exportable task", "--priority", "high")
+        self._run_cli("habit", "add", "Daily review")
+
+        code, out = self._run_cli("export", "--format", "json", "--entity", "tasks")
+        self.assertEqual(code, 0)
+        self.assertIn('"title": "Exportable task"', out)
+
+        backup_path = Path(self.tmp_dir.name) / "backup.md"
+        code, out = self._run_cli(
+            "export", "--format", "md", "--output", str(backup_path)
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Exported md backup to", out)
+        self.assertTrue(backup_path.exists())
+        self.assertIn("# DevPulse Export", backup_path.read_text(encoding="utf-8"))
+
+        code, out = self._run_cli("stats", "export", "--period", "daily", "--format", "csv")
+        self.assertEqual(code, 0)
+        self.assertIn("tasks_created,tasks_completed", out)
+
 
 if __name__ == "__main__":
     unittest.main()

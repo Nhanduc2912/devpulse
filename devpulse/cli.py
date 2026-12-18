@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 from typing import Sequence
 
 from devpulse import __version__
 from devpulse.analytics import compute_daily_stats, compute_weekly_stats
 from devpulse.config import Config
+from devpulse.export import (
+    SUPPORTED_ENTITIES,
+    SUPPORTED_FORMATS,
+    export_snapshot,
+    export_stats,
+)
 from devpulse.storage import Storage
 
 
@@ -227,6 +234,49 @@ def build_parser() -> argparse.ArgumentParser:
         "--end-date",
         default=None,
         help="Window end date in YYYY-MM-DD format (default: today UTC).",
+    )
+
+    stats_export = stats_sub.add_parser("export", help="Export daily or weekly stats.")
+    stats_export.add_argument(
+        "--period",
+        choices=["daily", "weekly"],
+        default="weekly",
+        help="Stats window to export (default: weekly).",
+    )
+    stats_export.add_argument(
+        "--date",
+        default=None,
+        help="Target date (daily) or end date (weekly) in YYYY-MM-DD format.",
+    )
+    stats_export.add_argument(
+        "--format",
+        choices=list(SUPPORTED_FORMATS),
+        default="json",
+        help="Output format (default: json).",
+    )
+    stats_export.add_argument(
+        "--output",
+        default=None,
+        help="Optional output file path.",
+    )
+
+    export_parser = subparsers.add_parser("export", help="Export DevPulse data.")
+    export_parser.add_argument(
+        "--format",
+        choices=list(SUPPORTED_FORMATS),
+        default="json",
+        help="Export format (default: json).",
+    )
+    export_parser.add_argument(
+        "--entity",
+        choices=list(SUPPORTED_ENTITIES),
+        default="all",
+        help="Entity subset to export (default: all).",
+    )
+    export_parser.add_argument(
+        "--output",
+        default=None,
+        help="Optional output file path.",
     )
 
     return parser
@@ -539,7 +589,43 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             f"  Habits: {stats.habit_checkins} check-ins across {stats.active_habits} tracked"
         )
         return 0
+    if args.stats_action == "export":
+        try:
+            stats = (
+                compute_daily_stats(storage, target_date=args.date)
+                if args.period == "daily"
+                else compute_weekly_stats(storage, end_date=args.date)
+            )
+            output_path = Path(args.output) if args.output else None
+            content = export_stats(stats, fmt=args.format, output_path=output_path)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        if output_path is not None:
+            print(f"Exported {args.format} stats to {output_path}.")
+        else:
+            print(content, end="")
+        return 0
     return 1
+
+
+def _handle_export(args: argparse.Namespace, storage: Storage) -> int:
+    try:
+        output_path = Path(args.output) if args.output else None
+        content = export_snapshot(
+            storage,
+            fmt=args.format,
+            entity=args.entity,
+            output_path=output_path,
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+    if output_path is not None:
+        print(f"Exported {args.format} backup to {output_path}.")
+    else:
+        print(content, end="")
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -561,5 +647,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _handle_habit(args, storage)
     if args.command == "stats":
         return _handle_stats(args, storage)
+    if args.command == "export":
+        return _handle_export(args, storage)
 
     return 1
