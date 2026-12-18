@@ -224,6 +224,30 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Deleted habit #1.", out)
 
+    def test_stats_cli_workflow(self) -> None:
+        self._run_cli("task", "add", "Prepare release")
+        self._run_cli("task", "done", "1")
+        self._run_cli("timer", "log", "Focus sprint", "--minutes", "25")
+        self._run_cli("note", "add", "Standup", "--body", "Completed sprint")
+        self._run_cli("habit", "add", "Daily coding")
+        self._run_cli("habit", "check", "1")
+
+        code, out = self._run_cli("stats", "daily")
+        self.assertEqual(code, 0)
+        self.assertIn("Daily Stats", out)
+        self.assertIn("Tasks: 1 completed / 1 created", out)
+        self.assertIn("Focus: 1 sessions (25m)", out)
+        self.assertIn("Habit check-ins: 1", out)
+
+        code, out = self._run_cli("stats", "weekly")
+        self.assertEqual(code, 0)
+        self.assertIn("Weekly Stats", out)
+        self.assertIn("Habits: 1 check-ins across 1 tracked", out)
+
+        code, out = self._run_cli("stats", "daily", "--date", "invalid")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", out)
+
 
 if __name__ == "__main__":
     unittest.main()

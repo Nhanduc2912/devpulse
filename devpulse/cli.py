@@ -6,6 +6,7 @@ import argparse
 from typing import Sequence
 
 from devpulse import __version__
+from devpulse.analytics import compute_daily_stats, compute_weekly_stats
 from devpulse.config import Config
 from devpulse.storage import Storage
 
@@ -210,6 +211,23 @@ def build_parser() -> argparse.ArgumentParser:
 
     habit_rm = habit_sub.add_parser("rm", help="Delete a habit.")
     habit_rm.add_argument("habit_id", type=int, help="Numeric habit ID.")
+
+    stats_parser = subparsers.add_parser("stats", help="View productivity summaries.")
+    stats_sub = stats_parser.add_subparsers(dest="stats_action", required=True)
+
+    stats_daily = stats_sub.add_parser("daily", help="Show daily productivity stats.")
+    stats_daily.add_argument(
+        "--date",
+        default=None,
+        help="Target date in YYYY-MM-DD format (default: today UTC).",
+    )
+
+    stats_weekly = stats_sub.add_parser("weekly", help="Show 7-day productivity summary.")
+    stats_weekly.add_argument(
+        "--end-date",
+        default=None,
+        help="Window end date in YYYY-MM-DD format (default: today UTC).",
+    )
 
     return parser
 
@@ -494,6 +512,36 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
     return 1
 
 
+def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
+    if args.stats_action == "daily":
+        try:
+            stats = compute_daily_stats(storage, target_date=args.date)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        print(f"Daily Stats ({stats.date})")
+        print(f"  Tasks: {stats.tasks_completed} completed / {stats.tasks_created} created")
+        print(f"  Focus: {stats.focus_sessions} sessions ({stats.focus_minutes}m)")
+        print(f"  Notes: {stats.notes_created} | Snippets: {stats.snippets_created}")
+        print(f"  Habit check-ins: {stats.habit_checkins}")
+        return 0
+    if args.stats_action == "weekly":
+        try:
+            stats = compute_weekly_stats(storage, end_date=args.end_date)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        print(f"Weekly Stats ({stats.start_date} to {stats.end_date})")
+        print(f"  Tasks: {stats.tasks_completed} completed / {stats.tasks_created} created")
+        print(f"  Focus: {stats.focus_sessions} sessions ({stats.focus_minutes}m)")
+        print(f"  Notes: {stats.notes_created} | Snippets: {stats.snippets_created}")
+        print(
+            f"  Habits: {stats.habit_checkins} check-ins across {stats.active_habits} tracked"
+        )
+        return 0
+    return 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point."""
     parser = build_parser()
@@ -511,5 +559,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _handle_snippet(args, storage)
     if args.command == "habit":
         return _handle_habit(args, storage)
+    if args.command == "stats":
+        return _handle_stats(args, storage)
 
     return 1
