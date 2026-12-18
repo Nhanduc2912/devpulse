@@ -8,6 +8,7 @@ from typing import Sequence
 
 from devpulse import __version__
 from devpulse.analytics import compute_daily_stats, compute_weekly_stats
+from devpulse.completion import SUPPORTED_SHELLS, generate_completion
 from devpulse.config import Config
 from devpulse.export import (
     SUPPORTED_ENTITIES,
@@ -293,6 +294,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--output",
         default=None,
         help="Optional output file path.",
+    )
+
+    completion_parser = subparsers.add_parser(
+        "completion", help="Print shell completion script."
+    )
+    completion_parser.add_argument(
+        "shell",
+        choices=list(SUPPORTED_SHELLS),
+        help="Target shell.",
     )
 
     return parser
@@ -708,6 +718,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point."""
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "completion":
+        print(generate_completion(parser, args.shell), end="")
+        return 0
     config = Config.from_env()
     storage = Storage(config.db_path)
 

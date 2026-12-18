@@ -1,0 +1,40 @@
+"""Unit tests for DevPulse shell completion generation."""
+
+from __future__ import annotations
+
+import unittest
+
+from devpulse.cli import build_parser
+from devpulse.completion import extract_command_tree, generate_completion
+
+
+class CompletionTests(unittest.TestCase):
+    def test_extract_command_tree_includes_all_modules(self) -> None:
+        parser = build_parser()
+        subcommands, options = extract_command_tree(parser)
+        for cmd in ("task", "timer", "note", "snippet", "habit", "stats", "export", "completion"):
+            self.assertIn(cmd, subcommands)
+        self.assertIn("streak", subcommands["habit"])
+        self.assertIn("weekly", subcommands["stats"])
+        self.assertIn("--format", options["export"])
+
+    def test_generate_completion_for_supported_shells(self) -> None:
+        parser = build_parser()
+        bash_script = generate_completion(parser, "bash")
+        self.assertIn("complete -F _devpulse_completions devpulse", bash_script)
+        self.assertIn("habit)", bash_script)
+
+        zsh_script = generate_completion(parser, "zsh")
+        self.assertIn("#compdef devpulse", zsh_script)
+        self.assertIn("stats)", zsh_script)
+
+        ps_script = generate_completion(parser, "powershell")
+        self.assertIn("Register-ArgumentCompleter", ps_script)
+        self.assertIn("'habit'", ps_script)
+
+        with self.assertRaises(ValueError):
+            generate_completion(parser, "fish")
+
+
+if __name__ == "__main__":
+    unittest.main()
