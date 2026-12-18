@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Iterator
 
@@ -48,6 +48,22 @@ CREATE TABLE IF NOT EXISTS snippets (
     code TEXT NOT NULL,
     tags TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS habits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    target_per_week INTEGER NOT NULL DEFAULT 7,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS habit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    habit_id INTEGER NOT NULL,
+    logged_date TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(habit_id, logged_date),
+    FOREIGN KEY (habit_id) REFERENCES habits(id) ON DELETE CASCADE
 );
 """
 
@@ -100,6 +116,38 @@ class Snippet:
     code: str
     created_at: str
     tags: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Habit:
+    """Represents a daily or weekly developer habit."""
+
+    id: int
+    name: str
+    target_per_week: int
+    created_at: str
+
+
+@dataclass(frozen=True)
+class HabitLog:
+    """Represents a single check-in for a tracked habit."""
+
+    id: int
+    habit_id: int
+    logged_date: str
+    created_at: str
+
+
+@dataclass(frozen=True)
+class HabitStreak:
+    """Computed streak summary for a habit."""
+
+    habit: Habit
+    current_streak: int
+    longest_streak: int
+    total_checkins: int
+    checked_today: bool
+    last_checked_date: str | None = None
 
 
 class Storage:
@@ -614,3 +662,98 @@ class Storage:
         with self._connect() as conn:
             cursor = conn.execute("DELETE FROM snippets WHERE id = ?", (snippet_id,))
             return cursor.rowcount > 0
+
+    @staticmethod
+    def _row_to_habit(row: sqlite3.Row) -> Habit:
+        return Habit(
+            id=row["id"],
+            name=row["name"],
+            target_per_week=row["target_per_week"],
+            created_at=row["created_at"],
+        )
+
+    @staticmethod
+    def _row_to_habit_log(row: sqlite3.Row) -> HabitLog:
+        return HabitLog(
+            id=row["id"],
+            habit_id=row["habit_id"],
+            logged_date=row["logged_date"],
+            created_at=row["created_at"],
+        )
+
+    def add_habit(self, name: str, target_per_week: int = 7) -> Habit:
+        """Create and persist a tracked habit."""
+        cleaned = name.strip()
+        if not cleaned:
+            raise ValueError("Habit name cannot be empty.")
+        if target_per_week < 1 or target_per_week > 7:
+            raise ValueError("Target per week must be between 1 and 7.")
+        created_at = self._now_iso()
+        try:
+            with self._connect() as conn:
+                cursor = conn.execute(
+                    "INSERT INTO habits (name, target_per_week, created_at) VALUES (?, ?, ?)",
+                    (cleaned, target_per_week, created_at),
+                )
+                habit_id = int(cursor.lastrowid)
+        except sqlite3.IntegrityError as exc:
+            raise ValueError(f"Habit '{cleaned}' already exists.") from exc
+        return Habit(
+            id=habit_id,
+            name=cleaned,
+            target_per_week=target_per_week,
+            created_at=created_at,
+        )
+
+    def get_habit(self, habit_id: int) -> Habit | None:
+        """Fetch a single habit by ID."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, name, target_per_week, created_at FROM habits WHERE id = ?",
+                (habit_id,),
+            ).fetchone()
+        return self._row_to_habit(row) if row is not None else None
+
+    def list_habits(self) -> list[Habit]:
+        """Return all tracked habits ordered by creation."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, name, target_per_week, created_at FROM habits ORDER BY id ASC"
+            ).fetchall()
+        return [self._row_to_habit(row) for row in rows]
+
+    def delete_habit(self, habit_id: int) -> bool:
+        """Delete a habit and its check-in logs. Returns True if removed."""
+        with self._connect() as conn:
+            cursor = conn.execute("DELETE FROM habits WHERE id = ?", (habit_id,))
+            return cursor.rowcount > 0
+
+    def check_habit(self, habit_id: int, on_date: str | None = None) -> tuple[bool, str]:
+        """Record a habit check-in for a date (default: today UTC). Returns (created, date)."""
+        if self.get_habit(habit_id) is None:
+            raise ValueError(f"Habit #{habit_id} not found.")
+        parsed = self._parse_iso_date(on_date, field_name="check-in date")
+        check_date = parsed or datetime.now(timezone.utc).date().isoformat()
+        created_at = self._now_iso()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                (
+                    "INSERT OR IGNORE INTO habit_logs (habit_id, logged_date, created_at) "
+                    "VALUES (?, ?, ?)"
+                ),
+                (habit_id, check_date, created_at),
+            )
+            created = cursor.rowcount > 0
+        return created, check_date
+
+    def list_habit_logs(self, habit_id: int | None = None) -> list[HabitLog]:
+        """Return habit check-in logs ordered newest date first."""
+        query = "SELECT id, habit_id, logged_date, created_at FROM habit_logs"
+        params: tuple[object, ...] = ()
+        if habit_id is not None:
+            query += " WHERE habit_id = ?"
+            params = (habit_id,)
+        query += " ORDER BY logged_date DESC, id DESC"
+        with self._connect() as conn:
+            rows = conn.execute(query, params).fetchall()
+        return [self._row_to_habit_log(row) for row in rows]
