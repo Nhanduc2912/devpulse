@@ -14,7 +14,7 @@
 - [x] Shell completion & colorized table formatting utilities
 
 ## Month 3: Local Web Dashboard & Polish
-- [ ] Built-in HTTP server (`devpulse serve`) with REST JSON endpoints
-- [ ] Interactive HTML/CSS/JS dashboard for tasks, focus sessions, and streaks
-- [ ] Charts for daily/weekly productivity trends
-- [ ] Full integration tests, documentation, and v1.0.0 release polish
+- [x] Built-in HTTP server (`devpulse serve`) with REST JSON endpoints
+- [x] Interactive HTML/CSS/JS dashboard for tasks, focus sessions, and streaks
+- [x] Charts for daily/weekly productivity trends
+- [x] Full integration tests, documentation, and v1.0.0 release polish

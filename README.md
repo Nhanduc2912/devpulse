@@ -10,7 +10,7 @@ A lightweight, modular developer productivity CLI and local dashboard built incr
 - **Habit Tracker**: Track daily coding habits and streaks (`habit add/list/check/streak/rm`)
 - **Analytics**: View and export daily and 7-day productivity summaries (`stats daily/weekly/export`)
 - **Export & Completion**: Export backups as JSON, CSV, or Markdown (`export`) and generate shell completions (`completion`)
-- **Planned**: Local web dashboard and charts (see [ROADMAP.md](ROADMAP.md))
+- **Local Web Dashboard**: Built-in HTTP server (`serve`) with REST JSON API, interactive tasks/timer/habits/notes/snippets UI, and SVG productivity trend charts
 
 ## Quick Start
 ```bash
@@ -48,7 +48,22 @@ python -m devpulse export --format json --output backup.json
 
 # Shell completion
 python -m devpulse completion powershell
+
+# Local web dashboard
+python -m devpulse serve --host 127.0.0.1 --port 8420 --open
 ```
+
+## REST API Endpoints (Dashboard Server)
+- `GET /` — Interactive HTML/CSS/JS dashboard with SVG trend charts
+- `GET /api/health` — Server health and version metadata
+- `GET /api/summary` — Daily, weekly, task, vault, and active timer overview
+- `GET /api/stats/daily`, `GET /api/stats/weekly`, `GET /api/stats/trends?days=14` — Productivity metrics & trend series
+- `GET /api/tasks`, `POST /api/tasks`, `POST /api/tasks/<id>/done`, `POST /api/tasks/<id>/reopen`, `DELETE /api/tasks/<id>`
+- `GET /api/timer`, `POST /api/timer/start`, `POST /api/timer/stop`, `POST /api/timer/log`
+- `GET /api/habits`, `POST /api/habits`, `POST /api/habits/<id>/check`, `DELETE /api/habits/<id>`
+- `GET /api/notes`, `POST /api/notes`, `DELETE /api/notes/<id>`
+- `GET /api/snippets`, `POST /api/snippets`, `DELETE /api/snippets/<id>`
+- `GET /api/export?format=json|csv|md` — Download snapshot backups
 
 ## Running Tests
 ```bash
