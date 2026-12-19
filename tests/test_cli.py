@@ -312,6 +312,14 @@ class CliTaskTests(unittest.TestCase):
         fake_server.serve_forever.assert_called_once()
         fake_server.server_close.assert_called_once()
 
+    def test_cli_version_flag(self) -> None:
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            with self.assertRaises(SystemExit) as ctx:
+                main(["--version"])
+        self.assertEqual(ctx.exception.code, 0)
+        self.assertIn("devpulse 1.0.0", buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
