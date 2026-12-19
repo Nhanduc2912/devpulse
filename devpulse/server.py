@@ -17,7 +17,14 @@ from devpulse.analytics import (
     compute_trend_stats,
     compute_weekly_stats,
 )
+from devpulse.export import export_snapshot
 from devpulse.storage import Storage
+
+EXPORT_CONTENT_TYPES: dict[str, str] = {
+    "json": "application/json; charset=utf-8",
+    "csv": "text/csv; charset=utf-8",
+    "md": "text/markdown; charset=utf-8",
+}
 
 MAX_REQUEST_BYTES = 1_048_576
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -66,14 +73,31 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         content_type: str,
         *,
         cache_control: str = "no-store",
+        extra_headers: dict[str, str] | None = None,
     ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", cache_control)
+        if extra_headers:
+            for key, val in extra_headers.items():
+                self.send_header(key, val)
         self.end_headers()
         self.wfile.write(body)
+
+    def _handle_task_transition(self, task_id: int, action: str) -> None:
+        transition = (
+            self.storage.complete_task
+            if action == "done"
+            else self.storage.reopen_task
+        )
+        transition(task_id)
+        task = self.storage.get_task(task_id)
+        if task is None:
+            self._send_error_json(HTTPStatus.NOT_FOUND, f"Task #{task_id} not found.")
+            return
+        self._send_json(HTTPStatus.OK, {"task": asdict(task)})
 
     def _send_json(self, status: int, payload: Any) -> None:
         encoded = json.dumps(payload, indent=2).encode("utf-8")
@@ -307,6 +331,21 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if path == "/api/export":
+                fmt = self._first_param(query, "format") or "json"
+                entity = self._first_param(query, "entity") or "all"
+                exported = export_snapshot(self.storage, fmt=fmt, entity=entity)
+                content_type = EXPORT_CONTENT_TYPES[fmt]
+                self._send_bytes(
+                    HTTPStatus.OK,
+                    exported.encode("utf-8"),
+                    content_type,
+                    extra_headers={
+                        "Content-Disposition": f'attachment; filename="devpulse-export.{fmt}"'
+                    },
+                )
+                return
+
             self._send_error_json(HTTPStatus.NOT_FOUND, f"Unknown endpoint: {path}")
         except ValueError as exc:
             self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
@@ -329,22 +368,8 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 return
 
             task_match = self._parse_resource_path(path, "tasks")
-            if task_match is not None and task_match[1] == "done":
-                task_id = task_match[0]
-                if self.storage.complete_task(task_id):
-                    task = self.storage.get_task(task_id)
-                    self._send_json(
-                        HTTPStatus.OK,
-                        {"task": asdict(task) if task is not None else None},
-                    )
-                    return
-                existing = self.storage.get_task(task_id)
-                if existing is None:
-                    self._send_error_json(
-                        HTTPStatus.NOT_FOUND, f"Task #{task_id} not found."
-                    )
-                else:
-                    self._send_json(HTTPStatus.OK, {"task": asdict(existing)})
+            if task_match is not None and task_match[1] in {"done", "reopen"}:
+                self._handle_task_transition(task_match[0], task_match[1])
                 return
 
             if path == "/api/timer/start":

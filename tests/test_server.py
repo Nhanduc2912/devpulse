@@ -127,6 +127,14 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(done_res["task"]["status"], "done")
 
+        status, reopen_res = self._request_json(f"/api/tasks/{task_id}/reopen", method="POST")
+        self.assertEqual(status, 200)
+        self.assertEqual(reopen_res["task"]["status"], "todo")
+        self.assertIsNone(reopen_res["task"]["completed_at"])
+
+        status, missing_reopen = self._request_json("/api/tasks/9999/reopen", method="POST")
+        self.assertEqual(status, 404)
+
         status, del_res = self._request_json(f"/api/tasks/{task_id}", method="DELETE")
         self.assertEqual(status, 200)
         self.assertTrue(del_res["deleted"])
@@ -255,6 +263,24 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn("/api/stats/trends", js)
             self.assertIn("/api/notes", js)
             self.assertIn("/api/snippets", js)
+
+    def test_export_endpoint_formats(self) -> None:
+        self.storage.add_task("Export via HTTP")
+        with urlopen(f"{self.base_url}/api/export?format=json", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("application/json", resp.headers["Content-Type"])
+            self.assertIn("devpulse-export.json", resp.headers["Content-Disposition"])
+            payload = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(len(payload["tasks"]), 1)
+
+        with urlopen(f"{self.base_url}/api/export?format=md&entity=tasks", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("text/markdown", resp.headers["Content-Type"])
+            self.assertIn("Export via HTTP", resp.read().decode("utf-8"))
+
+        status, err = self._request_json("/api/export?format=xml")
+        self.assertEqual(status, 400)
+        self.assertIn("error", err)
 
 
 if __name__ == "__main__":

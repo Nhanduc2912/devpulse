@@ -375,6 +375,15 @@ class Storage:
             )
             return cursor.rowcount > 0
 
+    def reopen_task(self, task_id: int) -> bool:
+        """Reopen a completed task back to 'todo'. Returns True if updated."""
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE tasks SET status = 'todo', completed_at = NULL WHERE id = ? AND status = 'done'",
+                (task_id,),
+            )
+            return cursor.rowcount > 0
+
     def delete_task(self, task_id: int) -> bool:
         """Delete a task by ID. Returns True if a row was removed."""
         with self._connect() as conn:

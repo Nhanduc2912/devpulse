@@ -136,6 +136,17 @@ class StorageTaskTests(unittest.TestCase):
         self.assertEqual(fetched.tags, ("api", "cli"))
         self.assertIsNone(fetched.due_date)
 
+    def test_reopen_completed_task(self) -> None:
+        task = self.storage.add_task("Toggle status")
+        self.assertFalse(self.storage.reopen_task(task.id))
+        self.assertTrue(self.storage.complete_task(task.id))
+        self.assertTrue(self.storage.reopen_task(task.id))
+        reopened = self.storage.get_task(task.id)
+        self.assertIsNotNone(reopened)
+        assert reopened is not None
+        self.assertEqual(reopened.status, "todo")
+        self.assertIsNone(reopened.completed_at)
+
 
 if __name__ == "__main__":
     unittest.main()

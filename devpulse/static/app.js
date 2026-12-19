@@ -132,6 +132,20 @@ function renderTasks(tasks) {
         }
       });
       actions.appendChild(doneBtn);
+    } else {
+      const reopenBtn = el("button", "btn btn-secondary btn-sm", "Reopen");
+      reopenBtn.type = "button";
+      reopenBtn.setAttribute("aria-label", `Reopen task ${task.title}`);
+      reopenBtn.addEventListener("click", async () => {
+        try {
+          await apiRequest(`/api/tasks/${task.id}/reopen`, { method: "POST" });
+          setFeedback(`Reopened task "${task.title}".`);
+          await refreshWorkspace();
+        } catch (err) {
+          setFeedback(err.message, true);
+        }
+      });
+      actions.appendChild(reopenBtn);
     }
 
     const delBtn = el("button", "btn btn-danger btn-sm", "Delete");
