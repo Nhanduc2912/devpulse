@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import webbrowser
 from pathlib import Path
 from typing import Sequence
 
@@ -17,6 +18,7 @@ from devpulse.export import (
     export_stats,
 )
 from devpulse.formatting import render_table, supports_color
+from devpulse.server import create_server
 from devpulse.storage import Storage
 
 
@@ -303,6 +305,31 @@ def build_parser() -> argparse.ArgumentParser:
         "shell",
         choices=list(SUPPORTED_SHELLS),
         help="Target shell.",
+    )
+
+    serve_parser = subparsers.add_parser(
+        "serve", help="Start the local DevPulse web dashboard server."
+    )
+    serve_parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Bind host address (default: 127.0.0.1).",
+    )
+    serve_parser.add_argument(
+        "--port",
+        type=int,
+        default=8420,
+        help="Bind TCP port (default: 8420).",
+    )
+    serve_parser.add_argument(
+        "--open",
+        action="store_true",
+        help="Open the dashboard URL in the default browser.",
+    )
+    serve_parser.add_argument(
+        "--quiet",
+        action="store_true",
+        help="Suppress HTTP request access logs.",
     )
 
     return parser
@@ -714,6 +741,34 @@ def _handle_export(args: argparse.Namespace, storage: Storage) -> int:
     return 0
 
 
+def _handle_serve(args: argparse.Namespace, storage: Storage) -> int:
+    if args.port < 0 or args.port > 65535:
+        print("Error: Port must be between 0 and 65535.")
+        return 1
+    try:
+        server = create_server(
+            storage,
+            host=args.host,
+            port=args.port,
+            quiet=args.quiet,
+        )
+    except OSError as exc:
+        print(f"Error: Unable to start server: {exc}")
+        return 1
+
+    url = f"http://{args.host}:{server.server_port}/"
+    print(f"DevPulse dashboard listening at {url} (Ctrl+C to stop)")
+    if args.open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopping DevPulse server.")
+    finally:
+        server.server_close()
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point."""
     parser = build_parser()
@@ -738,5 +793,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _handle_stats(args, storage)
     if args.command == "export":
         return _handle_export(args, storage)
+    if args.command == "serve":
+        return _handle_serve(args, storage)
 
     return 1

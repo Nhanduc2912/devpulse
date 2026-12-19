@@ -12,11 +12,23 @@ class CompletionTests(unittest.TestCase):
     def test_extract_command_tree_includes_all_modules(self) -> None:
         parser = build_parser()
         subcommands, options = extract_command_tree(parser)
-        for cmd in ("task", "timer", "note", "snippet", "habit", "stats", "export", "completion"):
+        for cmd in (
+            "task",
+            "timer",
+            "note",
+            "snippet",
+            "habit",
+            "stats",
+            "export",
+            "completion",
+            "serve",
+        ):
             self.assertIn(cmd, subcommands)
         self.assertIn("streak", subcommands["habit"])
         self.assertIn("weekly", subcommands["stats"])
         self.assertIn("--format", options["export"])
+        self.assertIn("--port", options["serve"])
+        self.assertIn("--host", options["serve"])
 
     def test_generate_completion_for_supported_shells(self) -> None:
         parser = build_parser()

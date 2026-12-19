@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 from devpulse.cli import main
 
@@ -290,6 +291,26 @@ class CliTaskTests(unittest.TestCase):
         code, out = self._run_cli("completion", "powershell")
         self.assertEqual(code, 0)
         self.assertIn("Register-ArgumentCompleter", out)
+
+    def test_serve_cli_command(self) -> None:
+        code, out = self._run_cli("serve", "--port", "70000")
+        self.assertEqual(code, 1)
+        self.assertIn("Port must be between 0 and 65535", out)
+
+        fake_server = MagicMock()
+        fake_server.server_port = 8420
+        fake_server.serve_forever.side_effect = KeyboardInterrupt
+        with patch("devpulse.cli.create_server", return_value=fake_server) as mock_create:
+            with patch("devpulse.cli.webbrowser.open") as mock_open:
+                code, out = self._run_cli(
+                    "serve", "--host", "127.0.0.1", "--port", "8420", "--open", "--quiet"
+                )
+        self.assertEqual(code, 0)
+        self.assertIn("http://127.0.0.1:8420/", out)
+        mock_create.assert_called_once()
+        mock_open.assert_called_once_with("http://127.0.0.1:8420/")
+        fake_server.serve_forever.assert_called_once()
+        fake_server.server_close.assert_called_once()
 
 
 if __name__ == "__main__":
