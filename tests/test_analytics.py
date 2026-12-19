@@ -7,7 +7,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from devpulse.analytics import compute_daily_stats, compute_weekly_stats
+from devpulse.analytics import (
+    build_dashboard_summary,
+    compute_daily_stats,
+    compute_trend_stats,
+    compute_weekly_stats,
+)
 from devpulse.storage import Storage
 
 
@@ -97,6 +102,30 @@ class AnalyticsTests(unittest.TestCase):
             compute_daily_stats(self.storage, target_date="not-a-date")
         with self.assertRaises(ValueError):
             compute_weekly_stats(self.storage, end_date="2026-02-31")
+        with self.assertRaises(ValueError):
+            compute_trend_stats(self.storage, days=0)
+        with self.assertRaises(ValueError):
+            compute_trend_stats(self.storage, days=91)
+
+    def test_compute_trend_stats_and_dashboard_summary(self) -> None:
+        self._seed_dated_records()
+        trend = compute_trend_stats(self.storage, days=18, end_date="2026-12-18")
+        self.assertEqual(trend.window_days, 18)
+        self.assertEqual(trend.start_date, "2026-12-01")
+        self.assertEqual(trend.end_date, "2026-12-18")
+        self.assertEqual(len(trend.days), 18)
+        self.assertEqual(trend.habit_checkins, 3)
+        self.assertEqual(trend.focus_minutes, 75)
+        self.assertEqual(trend.to_dict()["window_days"], 18)
+
+        summary = build_dashboard_summary(self.storage, target_date="2026-12-18")
+        self.assertEqual(summary["date"], "2026-12-18")
+        self.assertEqual(summary["counts"]["tasks_total"], 2)
+        self.assertEqual(summary["counts"]["tasks_open"], 1)
+        self.assertEqual(summary["counts"]["tasks_done"], 1)
+        self.assertEqual(summary["counts"]["habits"], 1)
+        self.assertEqual(summary["top_streak"], 1)
+        self.assertIsNone(summary["active_session"])
 
 
 if __name__ == "__main__":

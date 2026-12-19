@@ -60,6 +60,39 @@ class WeeklyStats:
         }
 
 
+@dataclass(frozen=True)
+class TrendStats:
+    """Aggregated multi-day productivity trend series."""
+
+    window_days: int
+    start_date: str
+    end_date: str
+    tasks_created: int
+    tasks_completed: int
+    focus_sessions: int
+    focus_minutes: int
+    notes_created: int
+    snippets_created: int
+    habit_checkins: int
+    days: tuple[DailyStats, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize trend stats to a JSON-compatible dictionary."""
+        return {
+            "window_days": self.window_days,
+            "start_date": self.start_date,
+            "end_date": self.end_date,
+            "tasks_created": self.tasks_created,
+            "tasks_completed": self.tasks_completed,
+            "focus_sessions": self.focus_sessions,
+            "focus_minutes": self.focus_minutes,
+            "notes_created": self.notes_created,
+            "snippets_created": self.snippets_created,
+            "habit_checkins": self.habit_checkins,
+            "days": [day.to_dict() for day in self.days],
+        }
+
+
 def _resolve_date(raw_date: str | None) -> date:
     parsed = Storage._parse_iso_date(raw_date, field_name="date")
     if parsed is not None:
@@ -131,15 +164,22 @@ def compute_daily_stats(
     return DailyStats(date=day_str, **counts)
 
 
+def _collect_window(
+    storage: Storage, num_days: int, end_date: str | None = None
+) -> tuple[date, date, tuple[DailyStats, ...]]:
+    end = _resolve_date(end_date)
+    start = end - timedelta(days=num_days - 1)
+    ordered_days = [(start + timedelta(days=offset)).isoformat() for offset in range(num_days)]
+    buckets = _collect_daily_buckets(storage, set(ordered_days))
+    daily_items = tuple(DailyStats(date=day_str, **buckets[day_str]) for day_str in ordered_days)
+    return start, end, daily_items
+
+
 def compute_weekly_stats(
     storage: Storage, end_date: str | None = None
 ) -> WeeklyStats:
     """Compute productivity stats across a 7-day window ending on end_date."""
-    end = _resolve_date(end_date)
-    start = end - timedelta(days=6)
-    ordered_days = [(start + timedelta(days=offset)).isoformat() for offset in range(7)]
-    buckets = _collect_daily_buckets(storage, set(ordered_days))
-    daily_items = tuple(DailyStats(date=day_str, **buckets[day_str]) for day_str in ordered_days)
+    start, end, daily_items = _collect_window(storage, 7, end_date=end_date)
 
     return WeeklyStats(
         start_date=start.isoformat(),
@@ -154,3 +194,55 @@ def compute_weekly_stats(
         active_habits=len(storage.list_habits()),
         days=daily_items,
     )
+
+
+def compute_trend_stats(
+    storage: Storage, days: int = 14, end_date: str | None = None
+) -> TrendStats:
+    """Compute daily productivity trend series over 1..90 days ending on end_date."""
+    if days < 1 or days > 90:
+        raise ValueError("Trend window days must be between 1 and 90.")
+    start, end, daily_items = _collect_window(storage, days, end_date=end_date)
+    return TrendStats(
+        window_days=days,
+        start_date=start.isoformat(),
+        end_date=end.isoformat(),
+        tasks_created=sum(d.tasks_created for d in daily_items),
+        tasks_completed=sum(d.tasks_completed for d in daily_items),
+        focus_sessions=sum(d.focus_sessions for d in daily_items),
+        focus_minutes=sum(d.focus_minutes for d in daily_items),
+        notes_created=sum(d.notes_created for d in daily_items),
+        snippets_created=sum(d.snippets_created for d in daily_items),
+        habit_checkins=sum(d.habit_checkins for d in daily_items),
+        days=daily_items,
+    )
+
+
+def build_dashboard_summary(
+    storage: Storage, target_date: str | None = None
+) -> dict[str, Any]:
+    """Build an aggregated JSON-ready overview for the DevPulse dashboard."""
+    resolved_day = _resolve_date(target_date).isoformat()
+    daily = compute_daily_stats(storage, target_date=resolved_day)
+    weekly = compute_weekly_stats(storage, end_date=resolved_day)
+    tasks = storage.list_tasks()
+    open_tasks = sum(1 for task in tasks if task.status == "todo")
+    done_tasks = sum(1 for task in tasks if task.status == "done")
+    active_session = storage.get_active_session()
+    streaks = storage.list_habit_streaks(as_of=resolved_day)
+
+    return {
+        "date": resolved_day,
+        "daily": daily.to_dict(),
+        "weekly": weekly.to_dict(),
+        "counts": {
+            "tasks_total": len(tasks),
+            "tasks_open": open_tasks,
+            "tasks_done": done_tasks,
+            "notes": len(storage.list_notes()),
+            "snippets": len(storage.list_snippets()),
+            "habits": len(streaks),
+        },
+        "active_session": asdict(active_session) if active_session is not None else None,
+        "top_streak": max((s.current_streak for s in streaks), default=0),
+    }
