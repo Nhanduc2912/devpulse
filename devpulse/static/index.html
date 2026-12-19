@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>DevPulse Dashboard</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">DP</span>
+        <div>
+          <p class="brand-name">DevPulse</p>
+          <p class="brand-sub">Developer Productivity Workspace</p>
+        </div>
+      </div>
+      <nav aria-label="Dashboard sections" class="header-nav">
+        <a href="#overview-heading">Overview</a>
+        <a href="#trends-heading">Trends</a>
+        <a href="#tasks-heading">Tasks</a>
+        <a href="#timer-heading">Timer</a>
+        <a href="#habits-heading">Habits</a>
+        <a href="#vault-heading">Notes &amp; Snippets</a>
+      </nav>
+      <div class="header-actions">
+        <span id="server-status" class="status-pill" role="status" aria-live="polite">Connecting…</span>
+        <button id="refresh-all-btn" type="button" class="btn btn-secondary">Refresh</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="dashboard-shell" tabindex="-1">
+    <div class="page-intro">
+      <h1>Productivity Dashboard</h1>
+      <p id="live-feedback" class="live-feedback" role="status" aria-live="polite"></p>
+    </div>
+
+    <section aria-labelledby="overview-heading" class="section-block">
+      <h2 id="overview-heading" class="section-title">Today &amp; 7-Day Overview</h2>
+      <div class="kpi-grid">
+        <article class="kpi-card">
+          <p class="kpi-label">Open Tasks</p>
+          <p id="kpi-tasks-open" class="kpi-value">0</p>
+          <p id="kpi-tasks-done" class="kpi-meta">0 completed</p>
+        </article>
+        <article class="kpi-card">
+          <p class="kpi-label">Focus Today</p>
+          <p id="kpi-focus-today" class="kpi-value">0m</p>
+          <p id="kpi-focus-week" class="kpi-meta">0m this week</p>
+        </article>
+        <article class="kpi-card">
+          <p class="kpi-label">Top Habit Streak</p>
+          <p id="kpi-top-streak" class="kpi-value">0d</p>
+          <p id="kpi-habits-count" class="kpi-meta">0 tracked habits</p>
+        </article>
+        <article class="kpi-card">
+          <p class="kpi-label">Knowledge Vault</p>
+          <p id="kpi-vault-total" class="kpi-value">0</p>
+          <p id="kpi-vault-detail" class="kpi-meta">0 notes, 0 snippets</p>
+        </article>
+      </div>
+    </section>
+
+    <section aria-labelledby="trends-heading" class="section-block card">
+      <div class="card-header">
+        <div>
+          <h2 id="trends-heading">Productivity Trends</h2>
+          <p id="trend-range-label" class="muted">Last 14 days</p>
+        </div>
+        <div class="toolbar-controls">
+          <label for="trend-metric" class="inline-label">Metric</label>
+          <select id="trend-metric" name="metric">
+            <option value="focus_minutes">Focus minutes</option>
+            <option value="tasks_completed">Tasks completed</option>
+            <option value="habit_checkins">Habit check-ins</option>
+            <option value="notes_created">Notes created</option>
+            <option value="snippets_created">Snippets created</option>
+          </select>
+          <label for="trend-days" class="inline-label">Window</label>
+          <select id="trend-days" name="days">
+            <option value="7">7 days</option>
+            <option value="14" selected>14 days</option>
+            <option value="30">30 days</option>
+          </select>
+        </div>
+      </div>
+      <div id="trend-chart-container" class="chart-frame">
+        <p class="muted">Loading trend data…</p>
+      </div>
+      <div id="trend-summary-row" class="chart-summary"></div>
+    </section>
+
+    <div class="workspace-grid">
+      <section aria-labelledby="tasks-heading" class="card panel-tasks">
+        <div class="card-header">
+          <h2 id="tasks-heading">Tasks</h2>
+          <span id="task-count-badge" class="badge">0</span>
+        </div>
+
+        <form id="task-form" class="stack-form" aria-labelledby="tasks-heading">
+          <div class="form-row">
+            <div class="field field-grow">
+              <label for="task-title">Task title</label>
+              <input id="task-title" name="title" type="text" required maxlength="200" placeholder="Implement feature or fix bug">
+            </div>
+            <div class="field">
+              <label for="task-priority">Priority</label>
+              <select id="task-priority" name="priority">
+                <option value="high">High</option>
+                <option value="medium" selected>Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="field field-grow">
+              <label for="task-tags">Tags (comma-separated)</label>
+              <input id="task-tags" name="tags" type="text" autocorrect="off" autocapitalize="none" placeholder="api, backend">
+            </div>
+            <div class="field">
+              <label for="task-due">Due date</label>
+              <input id="task-due" name="due_date" type="date">
+            </div>
+            <div class="field field-action">
+              <button type="submit" class="btn btn-primary">Add Task</button>
+            </div>
+          </div>
+        </form>
+
+        <search class="filter-bar">
+          <form id="task-filter-form" class="form-row">
+            <div class="field field-grow">
+              <label for="task-search">Search tasks</label>
+              <input id="task-search" name="search" type="search" placeholder="Filter by title or tag">
+            </div>
+            <div class="field">
+              <label for="task-status-filter">Status</label>
+              <select id="task-status-filter" name="status">
+                <option value="">All</option>
+                <option value="todo" selected>Todo</option>
+                <option value="done">Done</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="task-sort">Sort</label>
+              <select id="task-sort" name="sort">
+                <option value="newest">Newest</option>
+                <option value="priority">Priority</option>
+                <option value="due">Due date</option>
+              </select>
+            </div>
+          </form>
+        </search>
+
+        <ul id="task-list" class="item-list" aria-live="polite"></ul>
+      </section>
+
+      <div class="side-stack">
+        <section aria-labelledby="timer-heading" class="card">
+          <div class="card-header">
+            <h2 id="timer-heading">Focus Timer</h2>
+            <span id="timer-state-badge" class="badge">Idle</span>
+          </div>
+
+          <div id="active-timer-box" class="timer-display" hidden>
+            <p id="active-timer-label" class="timer-label"></p>
+            <p id="active-timer-elapsed" class="timer-clock">00:00</p>
+            <div class="button-row">
+              <button id="timer-complete-btn" type="button" class="btn btn-primary">Complete Session</button>
+              <button id="timer-stop-btn" type="button" class="btn btn-secondary">Stop</button>
+            </div>
+          </div>
+
+          <form id="timer-start-form" class="stack-form">
+            <div class="form-row">
+              <div class="field field-grow">
+                <label for="timer-label-input">Session label</label>
+                <input id="timer-label-input" name="label" type="text" required placeholder="Deep work sprint">
+              </div>
+              <div class="field field-small">
+                <label for="timer-minutes-input">Minutes</label>
+                <input id="timer-minutes-input" name="minutes" type="number" min="1" max="240" value="25" required>
+              </div>
+            </div>
+            <div class="button-row">
+              <button type="submit" class="btn btn-primary">Start Timer</button>
+              <button id="timer-log-btn" type="button" class="btn btn-secondary">Log Completed</button>
+            </div>
+          </form>
+
+          <h3>Recent Sessions</h3>
+          <ul id="session-list" class="compact-list"></ul>
+        </section>
+
+        <section aria-labelledby="habits-heading" class="card">
+          <div class="card-header">
+            <h2 id="habits-heading">Daily Habits &amp; Streaks</h2>
+            <span id="habit-count-badge" class="badge">0</span>
+          </div>
+
+          <form id="habit-form" class="form-row">
+            <div class="field field-grow">
+              <label for="habit-name">Habit name</label>
+              <input id="habit-name" name="name" type="text" required placeholder="Daily coding">
+            </div>
+            <div class="field field-small">
+              <label for="habit-target">Target/wk</label>
+              <input id="habit-target" name="target_per_week" type="number" min="1" max="7" value="7" required>
+            </div>
+            <div class="field field-action">
+              <button type="submit" class="btn btn-primary">Add</button>
+            </div>
+          </form>
+
+          <ul id="habit-list" class="item-list"></ul>
+        </section>
+      </div>
+    </div>
+
+    <section aria-labelledby="vault-heading" class="section-block card">
+      <div class="card-header">
+        <h2 id="vault-heading">Notes &amp; Code Snippets</h2>
+        <div class="button-row">
+          <button id="export-json-btn" type="button" class="btn btn-secondary">Export JSON</button>
+          <button id="export-md-btn" type="button" class="btn btn-secondary">Export Markdown</button>
+        </div>
+      </div>
+      <div class="vault-grid">
+        <div class="vault-col">
+          <h3>Quick Notes</h3>
+          <form id="note-form" class="stack-form">
+            <div class="field">
+              <label for="note-title">Note title</label>
+              <input id="note-title" name="title" type="text" required placeholder="Architecture decision">
+            </div>
+            <div class="field">
+              <label for="note-body">Body</label>
+              <textarea id="note-body" name="body" rows="2" placeholder="Markdown or plain text"></textarea>
+            </div>
+            <div class="form-row">
+              <div class="field field-grow">
+                <label for="note-tags">Tags</label>
+                <input id="note-tags" name="tags" type="text" placeholder="arch, retro">
+              </div>
+              <div class="field field-action">
+                <button type="submit" class="btn btn-primary">Save Note</button>
+              </div>
+            </div>
+          </form>
+          <ul id="note-list" class="item-list"></ul>
+        </div>
+
+        <div class="vault-col">
+          <h3>Snippet Vault</h3>
+          <form id="snippet-form" class="stack-form">
+            <div class="form-row">
+              <div class="field field-grow">
+                <label for="snippet-title">Snippet title</label>
+                <input id="snippet-title" name="title" type="text" required placeholder="JSON read helper">
+              </div>
+              <div class="field">
+                <label for="snippet-lang">Language</label>
+                <input id="snippet-lang" name="language" type="text" required value="python" autocorrect="off" autocapitalize="none">
+              </div>
+            </div>
+            <div class="field">
+              <label for="snippet-code">Code</label>
+              <textarea id="snippet-code" name="code" rows="2" required placeholder="json.loads(raw)"></textarea>
+            </div>
+            <div class="form-row">
+              <div class="field field-grow">
+                <label for="snippet-tags">Tags</label>
+                <input id="snippet-tags" name="tags" type="text" placeholder="json, stdlib">
+              </div>
+              <div class="field field-action">
+                <button type="submit" class="btn btn-primary">Save Snippet</button>
+              </div>
+            </div>
+          </form>
+          <ul id="snippet-list" class="item-list"></ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>DevPulse Local Workspace &middot; Data stays in your local SQLite database.</p>
+  </footer>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

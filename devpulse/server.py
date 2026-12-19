@@ -6,6 +6,7 @@ import json
 from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -19,6 +20,13 @@ from devpulse.analytics import (
 from devpulse.storage import Storage
 
 MAX_REQUEST_BYTES = 1_048_576
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+STATIC_FILES: dict[str, tuple[str, str]] = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/static/styles.css": ("styles.css", "text/css; charset=utf-8"),
+    "/static/app.js": ("app.js", "application/javascript; charset=utf-8"),
+}
 
 
 class DevPulseHTTPServer(ThreadingHTTPServer):
@@ -158,6 +166,22 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         query = parse_qs(parsed.query)
 
         try:
+            if path in STATIC_FILES:
+                filename, content_type = STATIC_FILES[path]
+                asset_path = STATIC_DIR / filename
+                if not asset_path.is_file():
+                    self._send_error_json(
+                        HTTPStatus.NOT_FOUND, f"Dashboard asset missing: {filename}"
+                    )
+                    return
+                self._send_bytes(
+                    HTTPStatus.OK,
+                    asset_path.read_bytes(),
+                    content_type,
+                    cache_control="no-cache",
+                )
+                return
+
             if path == "/api/health":
                 self._send_json(
                     HTTPStatus.OK,

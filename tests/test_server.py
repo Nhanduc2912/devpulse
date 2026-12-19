@@ -229,6 +229,22 @@ class ServerApiTests(unittest.TestCase):
         status, del_snip = self._request_json(f"/api/snippets/{snippet_id}", method="DELETE")
         self.assertEqual(status, 200)
 
+    def test_dashboard_html_and_css_assets(self) -> None:
+        with urlopen(f"{self.base_url}/", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("text/html", resp.headers["Content-Type"])
+            html = resp.read().decode("utf-8")
+            self.assertIn("DevPulse Dashboard", html)
+            self.assertIn('meta name="color-scheme"', html)
+            self.assertIn("/static/styles.css", html)
+            self.assertIn("/static/app.js", html)
+
+        with urlopen(f"{self.base_url}/static/styles.css", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("text/css", resp.headers["Content-Type"])
+            css = resp.read().decode("utf-8")
+            self.assertIn("color-scheme: light dark", css)
+
 
 if __name__ == "__main__":
     unittest.main()
