@@ -1,8 +1,19 @@
 "use strict";
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+const METRIC_LABELS = {
+  focus_minutes: { label: "Focus minutes", unit: "m" },
+  tasks_completed: { label: "Tasks completed", unit: "" },
+  habit_checkins: { label: "Habit check-ins", unit: "" },
+  notes_created: { label: "Notes created", unit: "" },
+  snippets_created: { label: "Snippets created", unit: "" },
+};
+
 const state = {
   activeTimer: null,
   timerIntervalId: null,
+  trends: null,
 };
 
 function $(id) {
@@ -249,6 +260,224 @@ function renderHabits(habits) {
   list.replaceChildren(...items);
 }
 
+function svgEl(tag, attrs = {}, text) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [key, val] of Object.entries(attrs)) {
+    node.setAttribute(key, String(val));
+  }
+  if (text !== undefined && text !== null) {
+    node.textContent = String(text);
+  }
+  return node;
+}
+
+function renderTrendChart(trendData) {
+  const container = $("trend-chart-container");
+  const summaryRow = $("trend-summary-row");
+  const rangeLabel = $("trend-range-label");
+  const metricKey = $("trend-metric").value;
+  const meta = METRIC_LABELS[metricKey] || METRIC_LABELS.focus_minutes;
+  const days = (trendData && trendData.days) || [];
+
+  rangeLabel.textContent = `${trendData.start_date} to ${trendData.end_date} (${trendData.window_days} days)`;
+
+  if (days.length === 0) {
+    container.replaceChildren(el("p", "muted", "No trend data available."));
+    summaryRow.replaceChildren();
+    return;
+  }
+
+  const values = days.map((d) => Number(d[metricKey] || 0));
+  const maxVal = Math.max(1, ...values);
+  const totalVal = values.reduce((acc, v) => acc + v, 0);
+  const avgVal = (totalVal / values.length).toFixed(1);
+  const peakVal = Math.max(...values);
+
+  const width = 760;
+  const height = 220;
+  const padLeft = 42;
+  const padRight = 16;
+  const padTop = 18;
+  const padBottom = 34;
+  const plotW = width - padLeft - padRight;
+  const plotH = height - padTop - padBottom;
+
+  const svg = svgEl("svg", {
+    viewBox: `0 0 ${width} ${height}`,
+    role: "img",
+    "aria-label": `${meta.label} trend chart over ${days.length} days`,
+  });
+  svg.appendChild(
+    svgEl(
+      "title",
+      {},
+      `${meta.label}: total ${totalVal}${meta.unit}, average ${avgVal}${meta.unit} per day`
+    )
+  );
+
+  // Horizontal reference grid lines (0, 50%, 100%)
+  [0, 0.5, 1].forEach((ratio) => {
+    const y = padTop + plotH * (1 - ratio);
+    svg.appendChild(
+      svgEl("line", {
+        x1: padLeft,
+        y1: y.toFixed(1),
+        x2: width - padRight,
+        y2: y.toFixed(1),
+        class: "chart-grid-line",
+      })
+    );
+    const tickVal = Math.round(maxVal * ratio);
+    svg.appendChild(
+      svgEl(
+        "text",
+        {
+          x: padLeft - 8,
+          y: (y + 4).toFixed(1),
+          "text-anchor": "end",
+          class: "chart-axis-text",
+        },
+        `${tickVal}${meta.unit}`
+      )
+    );
+  });
+
+  const step = plotW / days.length;
+  const barW = Math.max(6, Math.min(34, step * 0.62));
+  const linePoints = [];
+  const labelStride = days.length > 16 ? 4 : days.length > 10 ? 2 : 1;
+
+  days.forEach((day, idx) => {
+    const val = values[idx];
+    const barH = (val / maxVal) * plotH;
+    const cx = padLeft + idx * step + step / 2;
+    const x = cx - barW / 2;
+    const y = padTop + plotH - barH;
+    linePoints.push(`${cx.toFixed(1)},${y.toFixed(1)}`);
+
+    const rect = svgEl("rect", {
+      x: x.toFixed(1),
+      y: y.toFixed(1),
+      width: barW.toFixed(1),
+      height: Math.max(2, barH).toFixed(1),
+      rx: 4,
+      class: val > 0 ? "chart-bar" : "chart-bar is-zero",
+    });
+    rect.appendChild(
+      svgEl("title", {}, `${day.date}: ${val}${meta.unit} (${meta.label})`)
+    );
+    svg.appendChild(rect);
+
+    if (idx % labelStride === 0 || idx === days.length - 1) {
+      svg.appendChild(
+        svgEl(
+          "text",
+          {
+            x: cx.toFixed(1),
+            y: height - 10,
+            "text-anchor": "middle",
+            class: "chart-axis-text",
+          },
+          day.date.slice(5)
+        )
+      );
+    }
+  });
+
+  svg.appendChild(
+    svgEl("polyline", {
+      fill: "none",
+      points: linePoints.join(" "),
+      class: "chart-trend-line",
+    })
+  );
+
+  container.replaceChildren(svg);
+  summaryRow.replaceChildren(
+    el("span", "", `Total: ${totalVal}${meta.unit}`),
+    el("span", "", `Daily avg: ${avgVal}${meta.unit}`),
+    el("span", "", `Peak day: ${peakVal}${meta.unit}`)
+  );
+}
+
+function renderNotes(notes) {
+  const list = $("note-list");
+  if (notes.length === 0) {
+    const empty = el("li", "item-row");
+    empty.appendChild(el("p", "muted", "No notes saved yet."));
+    list.replaceChildren(empty);
+    return;
+  }
+
+  const items = notes.slice(0, 12).map((note) => {
+    const li = el("li", "item-row");
+    const main = el("div", "item-main");
+    const tagMeta = note.tags && note.tags.length ? ` [${note.tags.join(", ")}]` : "";
+    main.append(
+      el("p", "item-title", `${note.title}${tagMeta}`),
+      el("p", "item-meta", note.body || "No body text.")
+    );
+    const delBtn = el("button", "btn btn-danger btn-sm", "Delete");
+    delBtn.type = "button";
+    delBtn.setAttribute("aria-label", `Delete note ${note.title}`);
+    delBtn.addEventListener("click", async () => {
+      try {
+        await apiRequest(`/api/notes/${note.id}`, { method: "DELETE" });
+        setFeedback(`Deleted note "${note.title}".`);
+        await refreshWorkspace();
+      } catch (err) {
+        setFeedback(err.message, true);
+      }
+    });
+    li.append(main, delBtn);
+    return li;
+  });
+  list.replaceChildren(...items);
+}
+
+function renderSnippets(snippets) {
+  const list = $("snippet-list");
+  if (snippets.length === 0) {
+    const empty = el("li", "item-row");
+    empty.appendChild(el("p", "muted", "No snippets saved yet."));
+    list.replaceChildren(empty);
+    return;
+  }
+
+  const items = snippets.slice(0, 12).map((snippet) => {
+    const li = el("li", "item-row");
+    const main = el("div", "item-main");
+    const tagMeta =
+      snippet.tags && snippet.tags.length ? ` · [${snippet.tags.join(", ")}]` : "";
+    main.append(
+      el("p", "item-title", `${snippet.title} (${snippet.language}${tagMeta})`),
+      el("pre", "code-preview", snippet.code)
+    );
+    const delBtn = el("button", "btn btn-danger btn-sm", "Delete");
+    delBtn.type = "button";
+    delBtn.setAttribute("aria-label", `Delete snippet ${snippet.title}`);
+    delBtn.addEventListener("click", async () => {
+      try {
+        await apiRequest(`/api/snippets/${snippet.id}`, { method: "DELETE" });
+        setFeedback(`Deleted snippet "${snippet.title}".`);
+        await refreshWorkspace();
+      } catch (err) {
+        setFeedback(err.message, true);
+      }
+    });
+    li.append(main, delBtn);
+    return li;
+  });
+  list.replaceChildren(...items);
+}
+
+async function loadTrends() {
+  const days = Number($("trend-days").value || 14);
+  const trends = await apiRequest(`/api/stats/trends?days=${days}`);
+  state.trends = trends;
+  renderTrendChart(trends);
+}
+
 async function loadTasks() {
   const params = new URLSearchParams();
   const status = $("task-status-filter").value;
@@ -265,16 +494,21 @@ async function loadTasks() {
 async function refreshWorkspace() {
   const pill = $("server-status");
   try {
-    const [health, summary, timerData, habitsData] = await Promise.all([
-      apiRequest("/api/health"),
-      apiRequest("/api/summary"),
-      apiRequest("/api/timer?limit=6"),
-      apiRequest("/api/habits"),
-    ]);
-    await loadTasks();
+    const [health, summary, timerData, habitsData, notesData, snippetsData] =
+      await Promise.all([
+        apiRequest("/api/health"),
+        apiRequest("/api/summary"),
+        apiRequest("/api/timer?limit=6"),
+        apiRequest("/api/habits"),
+        apiRequest("/api/notes"),
+        apiRequest("/api/snippets"),
+      ]);
+    await Promise.all([loadTasks(), loadTrends()]);
     renderSummary(summary);
     renderTimer(timerData);
     renderHabits(habitsData.habits || []);
+    renderNotes(notesData.notes || []);
+    renderSnippets(snippetsData.snippets || []);
     pill.textContent = `Connected v${health.version}`;
     pill.className = "status-pill ok";
   } catch (err) {
@@ -392,6 +626,64 @@ function wireEvents() {
     } catch (err) {
       setFeedback(err.message, true);
     }
+  });
+
+  $("trend-metric").addEventListener("change", () => {
+    if (state.trends) {
+      renderTrendChart(state.trends);
+    }
+  });
+
+  $("trend-days").addEventListener("change", () => {
+    loadTrends().catch((e) => setFeedback(e.message, true));
+  });
+
+  $("note-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      await apiRequest("/api/notes", {
+        method: "POST",
+        body: {
+          title: $("note-title").value,
+          body: $("note-body").value,
+          tags: $("note-tags").value,
+        },
+      });
+      event.target.reset();
+      setFeedback("Note saved.");
+      await refreshWorkspace();
+    } catch (err) {
+      setFeedback(err.message, true);
+    }
+  });
+
+  $("snippet-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      await apiRequest("/api/snippets", {
+        method: "POST",
+        body: {
+          title: $("snippet-title").value,
+          language: $("snippet-lang").value,
+          code: $("snippet-code").value,
+          tags: $("snippet-tags").value,
+        },
+      });
+      event.target.reset();
+      $("snippet-lang").value = "python";
+      setFeedback("Snippet saved.");
+      await refreshWorkspace();
+    } catch (err) {
+      setFeedback(err.message, true);
+    }
+  });
+
+  $("export-json-btn").addEventListener("click", () => {
+    window.location.assign("/api/export?format=json");
+  });
+
+  $("export-md-btn").addEventListener("click", () => {
+    window.location.assign("/api/export?format=md");
   });
 }
 

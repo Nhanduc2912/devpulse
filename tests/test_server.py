@@ -252,6 +252,9 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn("/api/tasks", js)
             self.assertIn("/api/timer/start", js)
             self.assertIn("/api/habits", js)
+            self.assertIn("/api/stats/trends", js)
+            self.assertIn("/api/notes", js)
+            self.assertIn("/api/snippets", js)
 
 
 if __name__ == "__main__":
