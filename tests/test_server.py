@@ -245,6 +245,14 @@ class ServerApiTests(unittest.TestCase):
             css = resp.read().decode("utf-8")
             self.assertIn("color-scheme: light dark", css)
 
+        with urlopen(f"{self.base_url}/static/app.js", timeout=5) as resp:
+            self.assertEqual(resp.status, 200)
+            self.assertIn("application/javascript", resp.headers["Content-Type"])
+            js = resp.read().decode("utf-8")
+            self.assertIn("/api/tasks", js)
+            self.assertIn("/api/timer/start", js)
+            self.assertIn("/api/habits", js)
+
 
 if __name__ == "__main__":
     unittest.main()
