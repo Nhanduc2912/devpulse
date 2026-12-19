@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -112,6 +113,29 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         except ValueError as exc:
             raise ValueError(f"Query parameter '{key}' must be an integer.") from exc
 
+    @staticmethod
+    def _parse_resource_path(
+        path: str, resource: str
+    ) -> tuple[int, str | None] | None:
+        """Match '/api/<resource>/<id>' or '/api/<resource>/<id>/<action>'."""
+        prefix = f"/api/{resource}/"
+        if not path.startswith(prefix):
+            return None
+        rest = path[len(prefix) :].strip("/")
+        if not rest:
+            return None
+        parts = rest.split("/")
+        if len(parts) > 2:
+            return None
+        try:
+            item_id = int(parts[0])
+        except ValueError:
+            return None
+        if item_id <= 0:
+            return None
+        action = parts[1] if len(parts) == 2 else None
+        return item_id, action
+
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         path = parsed.path
@@ -156,17 +180,90 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, trends.to_dict())
                 return
 
+            if path == "/api/tasks":
+                tasks = self.storage.list_tasks(
+                    status=self._first_param(query, "status"),
+                    tag=self._first_param(query, "tag"),
+                    search=self._first_param(query, "search"),
+                    sort_by=self._first_param(query, "sort") or "newest",
+                )
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"tasks": [asdict(task) for task in tasks]},
+                )
+                return
+
+            task_match = self._parse_resource_path(path, "tasks")
+            if task_match is not None and task_match[1] is None:
+                task = self.storage.get_task(task_match[0])
+                if task is None:
+                    self._send_error_json(
+                        HTTPStatus.NOT_FOUND, f"Task #{task_match[0]} not found."
+                    )
+                    return
+                self._send_json(HTTPStatus.OK, {"task": asdict(task)})
+                return
+
             self._send_error_json(HTTPStatus.NOT_FOUND, f"Unknown endpoint: {path}")
         except ValueError as exc:
             self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
-        self._send_error_json(HTTPStatus.NOT_FOUND, f"Unknown endpoint: {parsed.path}")
+        path = parsed.path
+
+        try:
+            if path == "/api/tasks":
+                data = self._read_json_body()
+                title = data.get("title")
+                if not isinstance(title, str):
+                    raise ValueError("Task title must be a string.")
+                task = self.storage.add_task(
+                    title,
+                    priority=str(data.get("priority", "medium")),
+                    tags=data.get("tags"),
+                    due_date=data.get("due_date"),
+                )
+                self._send_json(HTTPStatus.CREATED, {"task": asdict(task)})
+                return
+
+            task_match = self._parse_resource_path(path, "tasks")
+            if task_match is not None and task_match[1] == "done":
+                task_id = task_match[0]
+                if self.storage.complete_task(task_id):
+                    task = self.storage.get_task(task_id)
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {"task": asdict(task) if task is not None else None},
+                    )
+                    return
+                existing = self.storage.get_task(task_id)
+                if existing is None:
+                    self._send_error_json(
+                        HTTPStatus.NOT_FOUND, f"Task #{task_id} not found."
+                    )
+                else:
+                    self._send_json(HTTPStatus.OK, {"task": asdict(existing)})
+                return
+
+            self._send_error_json(HTTPStatus.NOT_FOUND, f"Unknown endpoint: {path}")
+        except ValueError as exc:
+            self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
 
     def do_DELETE(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
-        self._send_error_json(HTTPStatus.NOT_FOUND, f"Unknown endpoint: {parsed.path}")
+        path = parsed.path
+
+        task_match = self._parse_resource_path(path, "tasks")
+        if task_match is not None and task_match[1] is None:
+            task_id = task_match[0]
+            if self.storage.delete_task(task_id):
+                self._send_json(HTTPStatus.OK, {"deleted": True, "id": task_id})
+                return
+            self._send_error_json(HTTPStatus.NOT_FOUND, f"Task #{task_id} not found.")
+            return
+
+        self._send_error_json(HTTPStatus.NOT_FOUND, f"Unknown endpoint: {path}")
 
 
 def create_server(

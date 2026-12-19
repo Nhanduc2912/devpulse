@@ -92,6 +92,52 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("error", bad)
 
+    def test_task_crud_and_filtering_endpoints(self) -> None:
+        status, created = self._request_json(
+            "/api/tasks",
+            method="POST",
+            body={
+                "title": "Build REST API",
+                "priority": "high",
+                "tags": ["api", "python"],
+                "due_date": "2026-12-30",
+            },
+        )
+        self.assertEqual(status, 201)
+        task_id = created["task"]["id"]
+        self.assertEqual(created["task"]["priority"], "high")
+        self.assertEqual(created["task"]["tags"], ["api", "python"])
+
+        self._request_json(
+            "/api/tasks",
+            method="POST",
+            body={"title": "Low priority cleanup", "priority": "low"},
+        )
+
+        status, filtered = self._request_json("/api/tasks?tag=api&sort=priority")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(filtered["tasks"]), 1)
+        self.assertEqual(filtered["tasks"][0]["id"], task_id)
+
+        status, fetched = self._request_json(f"/api/tasks/{task_id}")
+        self.assertEqual(status, 200)
+        self.assertEqual(fetched["task"]["title"], "Build REST API")
+
+        status, done_res = self._request_json(f"/api/tasks/{task_id}/done", method="POST")
+        self.assertEqual(status, 200)
+        self.assertEqual(done_res["task"]["status"], "done")
+
+        status, del_res = self._request_json(f"/api/tasks/{task_id}", method="DELETE")
+        self.assertEqual(status, 200)
+        self.assertTrue(del_res["deleted"])
+
+        status, missing = self._request_json(f"/api/tasks/{task_id}")
+        self.assertEqual(status, 404)
+
+        status, bad_post = self._request_json("/api/tasks", method="POST", body={"title": ""})
+        self.assertEqual(status, 400)
+        self.assertIn("error", bad_post)
+
 
 if __name__ == "__main__":
     unittest.main()
