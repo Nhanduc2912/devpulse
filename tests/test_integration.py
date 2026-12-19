@@ -7,11 +7,16 @@ import io
 import json
 import os
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from urllib.request import Request, urlopen
 
 from devpulse.cli import main
+from devpulse.config import Config
+from devpulse.server import create_server
+from devpulse.storage import Storage
 
 
 class DevPulseIntegrationTests(unittest.TestCase):
@@ -108,6 +113,63 @@ class DevPulseIntegrationTests(unittest.TestCase):
             code, script = self._run("completion", shell)
             self.assertEqual(code, 0)
             self.assertIn("devpulse", script)
+
+    def test_cli_and_web_dashboard_round_trip(self) -> None:
+        self.assertEqual(self._run("task", "add", "CLI seeded task", "--priority", "high")[0], 0)
+        self.assertEqual(self._run("timer", "log", "CLI sprint", "--minutes", "25")[0], 0)
+        self.assertEqual(self._run("habit", "add", "Ship code", "--target", "5")[0], 0)
+
+        storage = Storage(Config.from_env().db_path)
+        server = create_server(storage, host="127.0.0.1", port=0, quiet=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with urlopen(f"{base}/", timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn("Productivity Dashboard", resp.read().decode("utf-8"))
+
+            req = Request(
+                f"{base}/api/tasks",
+                data=json.dumps({"title": "HTTP created task", "tags": ["web"]}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urlopen(req, timeout=5) as resp:
+                self.assertEqual(resp.status, 201)
+                created = json.loads(resp.read().decode("utf-8"))["task"]
+
+            done_req = Request(f"{base}/api/tasks/{created['id']}/done", method="POST")
+            with urlopen(done_req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+
+            check_req = Request(
+                f"{base}/api/habits/1/check",
+                data=b"{}",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urlopen(check_req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(json.loads(resp.read().decode("utf-8"))["current_streak"], 1)
+
+            with urlopen(f"{base}/api/stats/trends?days=7", timeout=5) as resp:
+                trends = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(trends["focus_minutes"], 25)
+                self.assertEqual(trends["tasks_completed"], 1)
+                self.assertEqual(trends["habit_checkins"], 1)
+
+            with urlopen(f"{base}/api/export?format=json", timeout=5) as resp:
+                snapshot = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(len(snapshot["tasks"]), 2)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+        code, out = self._run("task", "list", "--status", "done")
+        self.assertEqual(code, 0)
+        self.assertIn("HTTP created task", out)
 
 
 if __name__ == "__main__":
