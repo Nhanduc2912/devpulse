@@ -138,6 +138,97 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("error", bad_post)
 
+    def test_timer_habits_notes_and_snippets_endpoints(self) -> None:
+        # Timer lifecycle
+        status, timer_state = self._request_json("/api/timer")
+        self.assertEqual(status, 200)
+        self.assertIsNone(timer_state["active"])
+
+        status, started = self._request_json(
+            "/api/timer/start",
+            method="POST",
+            body={"label": "Deep focus", "minutes": 25},
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(started["session"]["status"], "running")
+
+        status, stopped = self._request_json(
+            "/api/timer/stop",
+            method="POST",
+            body={"completed": True, "minutes": 20},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(stopped["session"]["status"], "completed")
+        self.assertEqual(stopped["session"]["duration_minutes"], 20)
+
+        status, logged = self._request_json(
+            "/api/timer/log",
+            method="POST",
+            body={"label": "Quick review", "minutes": 10},
+        )
+        self.assertEqual(status, 201)
+        self.assertEqual(logged["session"]["duration_minutes"], 10)
+
+        status, stop_none = self._request_json("/api/timer/stop", method="POST", body={})
+        self.assertEqual(status, 404)
+
+        # Habits
+        status, habit = self._request_json(
+            "/api/habits",
+            method="POST",
+            body={"name": "Read docs", "target_per_week": 5},
+        )
+        self.assertEqual(status, 201)
+        habit_id = habit["habit"]["id"]
+
+        status, checked = self._request_json(
+            f"/api/habits/{habit_id}/check",
+            method="POST",
+            body={"date": "2026-12-19"},
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(checked["recorded"])
+        self.assertEqual(checked["current_streak"], 1)
+
+        status, habits_list = self._request_json("/api/habits?as_of=2026-12-19")
+        self.assertEqual(status, 200)
+        self.assertEqual(habits_list["habits"][0]["current_streak"], 1)
+
+        status, del_habit = self._request_json(f"/api/habits/{habit_id}", method="DELETE")
+        self.assertEqual(status, 200)
+        self.assertTrue(del_habit["deleted"])
+
+        # Notes & Snippets
+        status, note = self._request_json(
+            "/api/notes",
+            method="POST",
+            body={"title": "Design", "body": "REST API clean", "tags": ["arch"]},
+        )
+        self.assertEqual(status, 201)
+        note_id = note["note"]["id"]
+
+        status, notes_list = self._request_json("/api/notes?tag=arch")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(notes_list["notes"]), 1)
+
+        status, del_note = self._request_json(f"/api/notes/{note_id}", method="DELETE")
+        self.assertEqual(status, 200)
+
+        status, snippet = self._request_json(
+            "/api/snippets",
+            method="POST",
+            body={"title": "Hello", "language": "python", "code": "print('hi')"},
+        )
+        self.assertEqual(status, 201)
+        snippet_id = snippet["snippet"]["id"]
+
+        status, snippets_list = self._request_json("/api/snippets?lang=python")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(snippets_list["snippets"]), 1)
+
+        status, del_snip = self._request_json(f"/api/snippets/{snippet_id}", method="DELETE")
+        self.assertEqual(status, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -114,6 +114,22 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             raise ValueError(f"Query parameter '{key}' must be an integer.") from exc
 
     @staticmethod
+    def _require_str(data: dict[str, Any], key: str) -> str:
+        val = data.get(key)
+        if not isinstance(val, str):
+            raise ValueError(f"Field '{key}' must be a string.")
+        return val
+
+    @staticmethod
+    def _optional_int(data: dict[str, Any], key: str) -> int | None:
+        val = data.get(key)
+        if val is None:
+            return None
+        if isinstance(val, bool) or not isinstance(val, int):
+            raise ValueError(f"Field '{key}' must be an integer.")
+        return val
+
+    @staticmethod
     def _parse_resource_path(
         path: str, resource: str
     ) -> tuple[int, str | None] | None:
@@ -204,6 +220,69 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, {"task": asdict(task)})
                 return
 
+            if path == "/api/timer":
+                limit = self._parse_int_param(query, "limit", 20)
+                if limit <= 0:
+                    raise ValueError("Query parameter 'limit' must be positive.")
+                active = self.storage.get_active_session()
+                sessions = self.storage.list_sessions(limit=limit)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "active": asdict(active) if active is not None else None,
+                        "sessions": [asdict(s) for s in sessions],
+                    },
+                )
+                return
+
+            if path == "/api/habits":
+                as_of = self._first_param(query, "as_of")
+                streaks = self.storage.list_habit_streaks(as_of=as_of)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "habits": [
+                            {
+                                "id": item.habit.id,
+                                "name": item.habit.name,
+                                "target_per_week": item.habit.target_per_week,
+                                "created_at": item.habit.created_at,
+                                "current_streak": item.current_streak,
+                                "longest_streak": item.longest_streak,
+                                "total_checkins": item.total_checkins,
+                                "checked_today": item.checked_today,
+                                "last_checked_date": item.last_checked_date,
+                            }
+                            for item in streaks
+                        ]
+                    },
+                )
+                return
+
+            if path == "/api/notes":
+                notes = self.storage.list_notes(
+                    tag=self._first_param(query, "tag"),
+                    search=self._first_param(query, "search"),
+                )
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"notes": [asdict(note) for note in notes]},
+                )
+                return
+
+            if path == "/api/snippets":
+                snippets = self.storage.list_snippets(
+                    language=self._first_param(query, "lang")
+                    or self._first_param(query, "language"),
+                    tag=self._first_param(query, "tag"),
+                    search=self._first_param(query, "search"),
+                )
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"snippets": [asdict(snippet) for snippet in snippets]},
+                )
+                return
+
             self._send_error_json(HTTPStatus.NOT_FOUND, f"Unknown endpoint: {path}")
         except ValueError as exc:
             self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
@@ -215,9 +294,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         try:
             if path == "/api/tasks":
                 data = self._read_json_body()
-                title = data.get("title")
-                if not isinstance(title, str):
-                    raise ValueError("Task title must be a string.")
+                title = self._require_str(data, "title")
                 task = self.storage.add_task(
                     title,
                     priority=str(data.get("priority", "medium")),
@@ -246,6 +323,114 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     self._send_json(HTTPStatus.OK, {"task": asdict(existing)})
                 return
 
+            if path == "/api/timer/start":
+                data = self._read_json_body()
+                label = self._require_str(data, "label")
+                minutes = self._optional_int(data, "minutes")
+                task_id = self._optional_int(data, "task_id")
+                session = self.storage.start_timer(
+                    label,
+                    duration_minutes=25 if minutes is None else minutes,
+                    task_id=task_id,
+                )
+                self._send_json(HTTPStatus.CREATED, {"session": asdict(session)})
+                return
+
+            if path == "/api/timer/stop":
+                data = self._read_json_body()
+                completed = bool(data.get("completed", False))
+                minutes = self._optional_int(data, "minutes")
+                session = self.storage.stop_timer(
+                    completed=completed,
+                    actual_minutes=minutes,
+                )
+                if session is None:
+                    self._send_error_json(
+                        HTTPStatus.NOT_FOUND, "No active focus session."
+                    )
+                    return
+                self._send_json(HTTPStatus.OK, {"session": asdict(session)})
+                return
+
+            if path == "/api/timer/log":
+                data = self._read_json_body()
+                label = self._require_str(data, "label")
+                minutes = self._optional_int(data, "minutes")
+                task_id = self._optional_int(data, "task_id")
+                session = self.storage.log_session(
+                    label,
+                    duration_minutes=25 if minutes is None else minutes,
+                    task_id=task_id,
+                )
+                self._send_json(HTTPStatus.CREATED, {"session": asdict(session)})
+                return
+
+            if path == "/api/habits":
+                data = self._read_json_body()
+                name = self._require_str(data, "name")
+                target = self._optional_int(data, "target_per_week")
+                habit = self.storage.add_habit(
+                    name,
+                    target_per_week=7 if target is None else target,
+                )
+                self._send_json(HTTPStatus.CREATED, {"habit": asdict(habit)})
+                return
+
+            habit_match = self._parse_resource_path(path, "habits")
+            if habit_match is not None and habit_match[1] == "check":
+                habit_id = habit_match[0]
+                data = self._read_json_body()
+                on_date = data.get("date")
+                if on_date is not None and not isinstance(on_date, str):
+                    raise ValueError("Field 'date' must be a string.")
+                if self.storage.get_habit(habit_id) is None:
+                    self._send_error_json(
+                        HTTPStatus.NOT_FOUND, f"Habit #{habit_id} not found."
+                    )
+                    return
+                recorded, log_date = self.storage.check_habit(habit_id, on_date=on_date)
+                streak = self.storage.get_habit_streak(habit_id, as_of=log_date)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "recorded": recorded,
+                        "date": log_date,
+                        "current_streak": streak.current_streak,
+                        "longest_streak": streak.longest_streak,
+                        "total_checkins": streak.total_checkins,
+                        "checked_today": streak.checked_today,
+                    },
+                )
+                return
+
+            if path == "/api/notes":
+                data = self._read_json_body()
+                title = self._require_str(data, "title")
+                body = data.get("body", "")
+                if not isinstance(body, str):
+                    raise ValueError("Field 'body' must be a string.")
+                note = self.storage.add_note(
+                    title,
+                    body=body,
+                    tags=data.get("tags") or (),
+                )
+                self._send_json(HTTPStatus.CREATED, {"note": asdict(note)})
+                return
+
+            if path == "/api/snippets":
+                data = self._read_json_body()
+                title = self._require_str(data, "title")
+                language = self._require_str(data, "language")
+                code = self._require_str(data, "code")
+                snippet = self.storage.add_snippet(
+                    title,
+                    language=language,
+                    code=code,
+                    tags=data.get("tags") or (),
+                )
+                self._send_json(HTTPStatus.CREATED, {"snippet": asdict(snippet)})
+                return
+
             self._send_error_json(HTTPStatus.NOT_FOUND, f"Unknown endpoint: {path}")
         except ValueError as exc:
             self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
@@ -254,14 +439,23 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
 
-        task_match = self._parse_resource_path(path, "tasks")
-        if task_match is not None and task_match[1] is None:
-            task_id = task_match[0]
-            if self.storage.delete_task(task_id):
-                self._send_json(HTTPStatus.OK, {"deleted": True, "id": task_id})
+        delete_routes = (
+            ("tasks", self.storage.delete_task, "Task"),
+            ("habits", self.storage.delete_habit, "Habit"),
+            ("notes", self.storage.delete_note, "Note"),
+            ("snippets", self.storage.delete_snippet, "Snippet"),
+        )
+        for resource, deleter, label in delete_routes:
+            match = self._parse_resource_path(path, resource)
+            if match is not None and match[1] is None:
+                item_id = match[0]
+                if deleter(item_id):
+                    self._send_json(HTTPStatus.OK, {"deleted": True, "id": item_id})
+                    return
+                self._send_error_json(
+                    HTTPStatus.NOT_FOUND, f"{label} #{item_id} not found."
+                )
                 return
-            self._send_error_json(HTTPStatus.NOT_FOUND, f"Task #{task_id} not found.")
-            return
 
         self._send_error_json(HTTPStatus.NOT_FOUND, f"Unknown endpoint: {path}")
 
