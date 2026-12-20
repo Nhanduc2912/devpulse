@@ -45,19 +45,7 @@ class WeeklyStats:
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize weekly stats to a JSON-compatible dictionary."""
-        return {
-            "start_date": self.start_date,
-            "end_date": self.end_date,
-            "tasks_created": self.tasks_created,
-            "tasks_completed": self.tasks_completed,
-            "focus_sessions": self.focus_sessions,
-            "focus_minutes": self.focus_minutes,
-            "notes_created": self.notes_created,
-            "snippets_created": self.snippets_created,
-            "habit_checkins": self.habit_checkins,
-            "active_habits": self.active_habits,
-            "days": [day.to_dict() for day in self.days],
-        }
+        return _series_to_dict(self)
 
 
 @dataclass(frozen=True)
@@ -78,19 +66,13 @@ class TrendStats:
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize trend stats to a JSON-compatible dictionary."""
-        return {
-            "window_days": self.window_days,
-            "start_date": self.start_date,
-            "end_date": self.end_date,
-            "tasks_created": self.tasks_created,
-            "tasks_completed": self.tasks_completed,
-            "focus_sessions": self.focus_sessions,
-            "focus_minutes": self.focus_minutes,
-            "notes_created": self.notes_created,
-            "snippets_created": self.snippets_created,
-            "habit_checkins": self.habit_checkins,
-            "days": [day.to_dict() for day in self.days],
-        }
+        return _series_to_dict(self)
+
+
+def _series_to_dict(stats: WeeklyStats | TrendStats) -> dict[str, Any]:
+    payload = asdict(stats)
+    payload["days"] = [day.to_dict() for day in stats.days]
+    return payload
 
 
 def _resolve_date(raw_date: str | None) -> date:
@@ -175,6 +157,18 @@ def _collect_window(
     return start, end, daily_items
 
 
+def _sum_daily_metrics(daily_items: tuple[DailyStats, ...]) -> dict[str, int]:
+    return {
+        "tasks_created": sum(d.tasks_created for d in daily_items),
+        "tasks_completed": sum(d.tasks_completed for d in daily_items),
+        "focus_sessions": sum(d.focus_sessions for d in daily_items),
+        "focus_minutes": sum(d.focus_minutes for d in daily_items),
+        "notes_created": sum(d.notes_created for d in daily_items),
+        "snippets_created": sum(d.snippets_created for d in daily_items),
+        "habit_checkins": sum(d.habit_checkins for d in daily_items),
+    }
+
+
 def compute_weekly_stats(
     storage: Storage, end_date: str | None = None
 ) -> WeeklyStats:
@@ -184,15 +178,9 @@ def compute_weekly_stats(
     return WeeklyStats(
         start_date=start.isoformat(),
         end_date=end.isoformat(),
-        tasks_created=sum(d.tasks_created for d in daily_items),
-        tasks_completed=sum(d.tasks_completed for d in daily_items),
-        focus_sessions=sum(d.focus_sessions for d in daily_items),
-        focus_minutes=sum(d.focus_minutes for d in daily_items),
-        notes_created=sum(d.notes_created for d in daily_items),
-        snippets_created=sum(d.snippets_created for d in daily_items),
-        habit_checkins=sum(d.habit_checkins for d in daily_items),
         active_habits=len(storage.list_habits()),
         days=daily_items,
+        **_sum_daily_metrics(daily_items),
     )
 
 
@@ -207,14 +195,8 @@ def compute_trend_stats(
         window_days=days,
         start_date=start.isoformat(),
         end_date=end.isoformat(),
-        tasks_created=sum(d.tasks_created for d in daily_items),
-        tasks_completed=sum(d.tasks_completed for d in daily_items),
-        focus_sessions=sum(d.focus_sessions for d in daily_items),
-        focus_minutes=sum(d.focus_minutes for d in daily_items),
-        notes_created=sum(d.notes_created for d in daily_items),
-        snippets_created=sum(d.snippets_created for d in daily_items),
-        habit_checkins=sum(d.habit_checkins for d in daily_items),
         days=daily_items,
+        **_sum_daily_metrics(daily_items),
     )
 
 
@@ -228,6 +210,13 @@ def build_dashboard_summary(
     tasks = storage.list_tasks()
     open_tasks = sum(1 for task in tasks if task.status == "todo")
     done_tasks = sum(1 for task in tasks if task.status == "done")
+    overdue_tasks = sum(
+        1
+        for task in tasks
+        if task.status != "done"
+        and task.due_date is not None
+        and task.due_date < resolved_day
+    )
     active_session = storage.get_active_session()
     streaks = storage.list_habit_streaks(as_of=resolved_day)
 
@@ -239,6 +228,7 @@ def build_dashboard_summary(
             "tasks_total": len(tasks),
             "tasks_open": open_tasks,
             "tasks_done": done_tasks,
+            "tasks_overdue": overdue_tasks,
             "notes": len(storage.list_notes()),
             "snippets": len(storage.list_snippets()),
             "habits": len(streaks),

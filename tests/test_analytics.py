@@ -123,9 +123,16 @@ class AnalyticsTests(unittest.TestCase):
         self.assertEqual(summary["counts"]["tasks_total"], 2)
         self.assertEqual(summary["counts"]["tasks_open"], 1)
         self.assertEqual(summary["counts"]["tasks_done"], 1)
+        self.assertEqual(summary["counts"]["tasks_overdue"], 0)
         self.assertEqual(summary["counts"]["habits"], 1)
         self.assertEqual(summary["top_streak"], 1)
         self.assertIsNone(summary["active_session"])
+
+        self.storage.add_task("Late task", due_date="2026-12-10")
+        summary_with_overdue = build_dashboard_summary(
+            self.storage, target_date="2026-12-18"
+        )
+        self.assertEqual(summary_with_overdue["counts"]["tasks_overdue"], 1)
 
 
 if __name__ == "__main__":

@@ -73,6 +73,7 @@ class ServerApiTests(unittest.TestCase):
         status, summary = self._request_json("/api/summary")
         self.assertEqual(status, 200)
         self.assertEqual(summary["counts"]["tasks_done"], 1)
+        self.assertEqual(summary["counts"]["tasks_overdue"], 0)
         self.assertEqual(summary["counts"]["habits"], 1)
 
         status, daily = self._request_json("/api/stats/daily")
