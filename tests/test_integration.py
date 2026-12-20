@@ -171,6 +171,85 @@ class DevPulseIntegrationTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("HTTP created task", out)
 
+    def test_edit_uncheck_overdue_and_summary_round_trip(self) -> None:
+        self.assertEqual(
+            self._run("task", "add", "Late bug", "--due", "2020-01-01")[0], 0
+        )
+        code, overdue_out = self._run("task", "list", "--overdue")
+        self.assertEqual(code, 0)
+        self.assertIn("Late bug", overdue_out)
+
+        self.assertEqual(
+            self._run(
+                "task", "edit", "1", "--title", "Fixed bug", "--clear-due"
+            )[0],
+            0,
+        )
+        self.assertEqual(self._run("task", "done", "1")[0], 0)
+        self.assertEqual(self._run("task", "reopen", "1")[0], 0)
+
+        self.assertEqual(self._run("note", "add", "Initial", "--body", "v1")[0], 0)
+        self.assertEqual(
+            self._run(
+                "snippet", "add", "Echo", "--lang", "bash", "--code", "echo hi"
+            )[0],
+            0,
+        )
+        self.assertEqual(self._run("habit", "add", "Daily review", "--target", "5")[0], 0)
+        self.assertEqual(self._run("habit", "check", "1", "--date", "2026-12-20")[0], 0)
+        self.assertEqual(self._run("timer", "log", "Quick sync", "--minutes", "15")[0], 0)
+
+        storage = Storage(Config.from_env().db_path)
+        server = create_server(storage, host="127.0.0.1", port=0, quiet=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            patch_note = Request(
+                f"{base}/api/notes/1",
+                data=json.dumps({"title": "Refined", "body": "v2"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="PATCH",
+            )
+            with urlopen(patch_note, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(json.loads(resp.read().decode("utf-8"))["note"]["title"], "Refined")
+
+            with urlopen(f"{base}/api/snippets/languages", timeout=5) as resp:
+                langs = json.loads(resp.read().decode("utf-8"))["languages"]
+                self.assertEqual(langs, [{"language": "bash", "count": 1}])
+
+            uncheck_req = Request(
+                f"{base}/api/habits/1/uncheck",
+                data=json.dumps({"date": "2026-12-20"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urlopen(uncheck_req, timeout=5) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+                self.assertTrue(payload["removed"])
+                self.assertEqual(payload["weekly_checkins"], 0)
+
+            del_timer = Request(f"{base}/api/timer/1", method="DELETE")
+            with urlopen(del_timer, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+        code, summary_json = self._run("summary", "--json")
+        self.assertEqual(code, 0)
+        summary = json.loads(summary_json)
+        self.assertEqual(summary["counts"]["tasks_open"], 1)
+        self.assertEqual(summary["counts"]["tasks_overdue"], 0)
+        self.assertEqual(summary["counts"]["notes"], 1)
+        self.assertEqual(summary["counts"]["snippets"], 1)
+
+        code, trends_out = self._run("stats", "trends", "--days", "7")
+        self.assertEqual(code, 0)
+        self.assertIn("Trend Stats (7d:", trends_out)
+
 
 if __name__ == "__main__":
     unittest.main()
