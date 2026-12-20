@@ -81,6 +81,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Sort order for task listing.",
     )
     list_cmd.add_argument(
+        "--overdue",
+        action="store_true",
+        help="Show only overdue open tasks.",
+    )
+    list_cmd.add_argument(
         "--table",
         action="store_true",
         help="Render tasks as an aligned table.",
@@ -88,6 +93,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     done_cmd = task_sub.add_parser("done", help="Mark a task as completed.")
     done_cmd.add_argument("task_id", type=int, help="Numeric task ID.")
+
+    reopen_cmd = task_sub.add_parser("reopen", help="Reopen a completed task.")
+    reopen_cmd.add_argument("task_id", type=int, help="Numeric task ID.")
 
     rm_cmd = task_sub.add_parser("rm", help="Delete a task.")
     rm_cmd.add_argument("task_id", type=int, help="Numeric task ID.")
@@ -365,6 +373,7 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
             tag=args.tag,
             search=args.search,
             sort_by=args.sort,
+            overdue=args.overdue,
         )
         if not tasks:
             print("No tasks found.")
@@ -399,6 +408,12 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
             print(f"Completed task #{args.task_id}.")
             return 0
         print(f"Task #{args.task_id} not found or already completed.")
+        return 1
+    if args.task_action == "reopen":
+        if storage.reopen_task(args.task_id):
+            print(f"Reopened task #{args.task_id}.")
+            return 0
+        print(f"Task #{args.task_id} not found or not completed.")
         return 1
     if args.task_action == "rm":
         if storage.delete_task(args.task_id):

@@ -147,6 +147,21 @@ class StorageTaskTests(unittest.TestCase):
         self.assertEqual(reopened.status, "todo")
         self.assertIsNone(reopened.completed_at)
 
+    def test_list_overdue_tasks(self) -> None:
+        overdue = self.storage.add_task("Overdue fix", due_date="2026-12-10")
+        self.storage.add_task("Due today", due_date="2026-12-20")
+        self.storage.add_task("Future task", due_date="2026-12-25")
+        self.storage.add_task("Undated task")
+        done_old = self.storage.add_task("Done old", due_date="2026-12-01")
+        self.storage.complete_task(done_old.id)
+
+        items = self.storage.list_tasks(overdue=True, as_of="2026-12-20")
+        self.assertEqual([t.id for t in items], [overdue.id])
+        self.assertEqual(
+            self.storage.list_tasks(status="done", overdue=True, as_of="2026-12-20"),
+            [],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

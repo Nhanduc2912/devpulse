@@ -119,6 +119,14 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(len(filtered["tasks"]), 1)
         self.assertEqual(filtered["tasks"][0]["id"], task_id)
 
+        status, overdue = self._request_json("/api/tasks?overdue=true&as_of=2026-12-31")
+        self.assertEqual(status, 200)
+        self.assertEqual([t["id"] for t in overdue["tasks"]], [task_id])
+
+        status, bad_overdue = self._request_json("/api/tasks?overdue=maybe")
+        self.assertEqual(status, 400)
+        self.assertIn("error", bad_overdue)
+
         status, fetched = self._request_json(f"/api/tasks/{task_id}")
         self.assertEqual(status, 200)
         self.assertEqual(fetched["task"]["title"], "Build REST API")

@@ -332,8 +332,10 @@ class Storage:
         tag: str | None = None,
         search: str | None = None,
         sort_by: str = "newest",
+        overdue: bool = False,
+        as_of: str | None = None,
     ) -> list[Task]:
-        """Return tasks filtered by status/tag/search and sorted by the requested order."""
+        """Return tasks filtered by status/tag/search/overdue and sorted by the requested order."""
         order_clauses = {
             "newest": "ORDER BY id DESC",
             "priority": (
@@ -351,6 +353,11 @@ class Storage:
         exact_filters: list[tuple[str, object]] = []
         if status is not None:
             exact_filters.append(("status = ?", status))
+        if overdue:
+            parsed_as_of = self._parse_iso_date(as_of, field_name="date")
+            ref_day = parsed_as_of or datetime.now(timezone.utc).date().isoformat()
+            exact_filters.append(("status != ?", "done"))
+            exact_filters.append(("due_date IS NOT NULL AND due_date < ?", ref_day))
 
         query, params = self._build_filtered_query(
             "SELECT id, title, priority, status, tags, due_date, created_at, completed_at FROM tasks",

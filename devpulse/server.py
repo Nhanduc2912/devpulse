@@ -146,6 +146,20 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             raise ValueError(f"Query parameter '{key}' must be an integer.") from exc
 
     @staticmethod
+    def _parse_bool_param(
+        query: dict[str, list[str]], key: str, default: bool = False
+    ) -> bool:
+        raw = DevPulseRequestHandler._first_param(query, key)
+        if raw is None:
+            return default
+        lowered = raw.lower()
+        if lowered in {"true", "1", "yes"}:
+            return True
+        if lowered in {"false", "0", "no"}:
+            return False
+        raise ValueError(f"Query parameter '{key}' must be a boolean.")
+
+    @staticmethod
     def _require_str(data: dict[str, Any], key: str) -> str:
         val = data.get(key)
         if not isinstance(val, str):
@@ -250,6 +264,8 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     tag=self._first_param(query, "tag"),
                     search=self._first_param(query, "search"),
                     sort_by=self._first_param(query, "sort") or "newest",
+                    overdue=self._parse_bool_param(query, "overdue", False),
+                    as_of=self._first_param(query, "as_of"),
                 )
                 self._send_json(
                     HTTPStatus.OK,

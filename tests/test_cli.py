@@ -45,9 +45,26 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Completed task #1", out)
 
+        code, out = self._run_cli("task", "reopen", "1")
+        self.assertEqual(code, 0)
+        self.assertIn("Reopened task #1", out)
+
+        code, out = self._run_cli("task", "reopen", "1")
+        self.assertEqual(code, 1)
+        self.assertIn("not found or not completed", out)
+
         code, out = self._run_cli("task", "rm", "1")
         self.assertEqual(code, 0)
         self.assertIn("Deleted task #1", out)
+
+    def test_task_overdue_filter(self) -> None:
+        self._run_cli("task", "add", "Past due item", "--due", "2020-01-01")
+        self._run_cli("task", "add", "Future item", "--due", "2099-01-01")
+
+        code, out = self._run_cli("task", "list", "--overdue")
+        self.assertEqual(code, 0)
+        self.assertIn("Past due item", out)
+        self.assertNotIn("Future item", out)
 
     def test_task_tags_due_search_and_sort(self) -> None:
         code, out = self._run_cli(
