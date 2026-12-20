@@ -324,6 +324,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                                 "current_streak": item.current_streak,
                                 "longest_streak": item.longest_streak,
                                 "total_checkins": item.total_checkins,
+                                "weekly_checkins": item.weekly_checkins,
                                 "checked_today": item.checked_today,
                                 "last_checked_date": item.last_checked_date,
                             }
@@ -464,8 +465,8 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 return
 
             habit_match = self._parse_resource_path(path, "habits")
-            if habit_match is not None and habit_match[1] == "check":
-                habit_id = habit_match[0]
+            if habit_match is not None and habit_match[1] in {"check", "uncheck"}:
+                habit_id, action = habit_match
                 data = self._read_json_body()
                 on_date = data.get("date")
                 if on_date is not None and not isinstance(on_date, str):
@@ -475,16 +476,22 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                         HTTPStatus.NOT_FOUND, f"Habit #{habit_id} not found."
                     )
                     return
-                recorded, log_date = self.storage.check_habit(habit_id, on_date=on_date)
+                if action == "check":
+                    changed, log_date = self.storage.check_habit(habit_id, on_date=on_date)
+                    flag_key = "recorded"
+                else:
+                    changed, log_date = self.storage.uncheck_habit(habit_id, on_date=on_date)
+                    flag_key = "removed"
                 streak = self.storage.get_habit_streak(habit_id, as_of=log_date)
                 self._send_json(
                     HTTPStatus.OK,
                     {
-                        "recorded": recorded,
+                        flag_key: changed,
                         "date": log_date,
                         "current_streak": streak.current_streak,
                         "longest_streak": streak.longest_streak,
                         "total_checkins": streak.total_checkins,
+                        "weekly_checkins": streak.weekly_checkins,
                         "checked_today": streak.checked_today,
                     },
                 )

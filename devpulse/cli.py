@@ -287,6 +287,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional check-in date in YYYY-MM-DD format.",
     )
 
+    habit_uncheck = habit_sub.add_parser(
+        "uncheck", help="Remove a habit check-in for today or a date."
+    )
+    habit_uncheck.add_argument("habit_id", type=int, help="Numeric habit ID.")
+    habit_uncheck.add_argument(
+        "--date",
+        default=None,
+        help="Optional check-in date in YYYY-MM-DD format.",
+    )
+
     habit_streak = habit_sub.add_parser("streak", help="Show habit streaks.")
     habit_streak.add_argument(
         "habit_id",
@@ -808,6 +818,19 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
         verb = "Checked in" if created else "Already checked in"
         print(f"{verb} habit #{args.habit_id} for {check_date}.")
         return 0
+    if args.habit_action == "uncheck":
+        try:
+            removed, check_date = storage.uncheck_habit(args.habit_id, on_date=args.date)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        msg = (
+            f"Removed check-in for habit #{args.habit_id} on {check_date}."
+            if removed
+            else f"No check-in found for habit #{args.habit_id} on {check_date}."
+        )
+        print(msg)
+        return 0
     if args.habit_action == "streak":
         try:
             if args.habit_id is not None:
@@ -827,6 +850,7 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
                     item.habit.name,
                     f"{item.current_streak}d",
                     f"{item.longest_streak}d",
+                    f"{item.weekly_checkins}/{item.habit.target_per_week}",
                     item.total_checkins,
                     "yes" if item.checked_today else "no",
                 ]
@@ -834,7 +858,7 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
             ]
             print(
                 render_table(
-                    ["ID", "Habit", "Current", "Longest", "Total", "Today"],
+                    ["ID", "Habit", "Current", "Longest", "Week", "Total", "Today"],
                     rows,
                     use_color=supports_color(),
                 )
@@ -845,7 +869,8 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
             print(
                 f"#{item.habit.id} {item.habit.name}: "
                 f"current {item.current_streak}d, longest {item.longest_streak}d, "
-                f"total {item.total_checkins} (today: {today_flag})"
+                f"total {item.total_checkins} (today: {today_flag}) "
+                f"[week: {item.weekly_checkins}/{item.habit.target_per_week}]"
             )
         return 0
     if args.habit_action == "rm":

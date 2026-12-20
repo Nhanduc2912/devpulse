@@ -150,6 +150,7 @@ class HabitStreak:
     total_checkins: int
     checked_today: bool
     last_checked_date: str | None = None
+    weekly_checkins: int = 0
 
 
 class Storage:
@@ -948,6 +949,20 @@ class Storage:
             created = cursor.rowcount > 0
         return created, check_date
 
+    def uncheck_habit(self, habit_id: int, on_date: str | None = None) -> tuple[bool, str]:
+        """Remove a habit check-in for a date (default: today UTC). Returns (removed, date)."""
+        if self.get_habit(habit_id) is None:
+            raise ValueError(f"Habit #{habit_id} not found.")
+        parsed = self._parse_iso_date(on_date, field_name="check-in date")
+        check_date = parsed or datetime.now(timezone.utc).date().isoformat()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM habit_logs WHERE habit_id = ? AND logged_date = ?",
+                (habit_id, check_date),
+            )
+            removed = cursor.rowcount > 0
+        return removed, check_date
+
     def list_habit_logs(self, habit_id: int | None = None) -> list[HabitLog]:
         """Return habit check-in logs ordered newest date first."""
         query = "SELECT id, habit_id, logged_date, created_at FROM habit_logs"
@@ -993,6 +1008,9 @@ class Storage:
             current_streak += 1
             cursor -= timedelta(days=1)
 
+        week_start = ref_date - timedelta(days=6)
+        weekly_checkins = sum(1 for d in parsed_dates if week_start <= d <= ref_date)
+
         return HabitStreak(
             habit=habit,
             current_streak=current_streak,
@@ -1000,6 +1018,7 @@ class Storage:
             total_checkins=len(parsed_dates),
             checked_today=checked_today,
             last_checked_date=parsed_dates[-1].isoformat() if parsed_dates else None,
+            weekly_checkins=weekly_checkins,
         )
 
     def get_habit_streak(self, habit_id: int, as_of: str | None = None) -> HabitStreak:

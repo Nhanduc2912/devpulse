@@ -95,6 +95,28 @@ class StorageHabitTests(unittest.TestCase):
         self.assertEqual(len(all_streaks), 1)
         self.assertEqual(all_streaks[0].current_streak, 4)
         self.assertTrue(all_streaks[0].checked_today)
+        self.assertEqual(all_streaks[0].weekly_checkins, 6)
+
+    def test_uncheck_habit_updates_streak_and_validates(self) -> None:
+        habit = self.storage.add_habit("Review PRs", target_per_week=5)
+        self.storage.check_habit(habit.id, on_date="2026-12-17")
+        self.storage.check_habit(habit.id, on_date="2026-12-18")
+
+        removed, day = self.storage.uncheck_habit(habit.id, on_date="2026-12-18")
+        self.assertTrue(removed)
+        self.assertEqual(day, "2026-12-18")
+        removed_again, _ = self.storage.uncheck_habit(habit.id, on_date="2026-12-18")
+        self.assertFalse(removed_again)
+
+        streak = self.storage.get_habit_streak(habit.id, as_of="2026-12-18")
+        self.assertEqual(streak.current_streak, 1)
+        self.assertEqual(streak.weekly_checkins, 1)
+        self.assertFalse(streak.checked_today)
+
+        with self.assertRaises(ValueError):
+            self.storage.uncheck_habit(999, on_date="2026-12-18")
+        with self.assertRaises(ValueError):
+            self.storage.uncheck_habit(habit.id, on_date="bad-date")
 
 
 if __name__ == "__main__":

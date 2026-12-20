@@ -248,6 +248,17 @@ class ServerApiTests(unittest.TestCase):
         status, habits_list = self._request_json("/api/habits?as_of=2026-12-19")
         self.assertEqual(status, 200)
         self.assertEqual(habits_list["habits"][0]["current_streak"], 1)
+        self.assertEqual(habits_list["habits"][0]["weekly_checkins"], 1)
+
+        status, unchecked = self._request_json(
+            f"/api/habits/{habit_id}/uncheck",
+            method="POST",
+            body={"date": "2026-12-19"},
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(unchecked["removed"])
+        self.assertEqual(unchecked["current_streak"], 0)
+        self.assertEqual(unchecked["weekly_checkins"], 0)
 
         status, del_habit = self._request_json(f"/api/habits/{habit_id}", method="DELETE")
         self.assertEqual(status, 200)

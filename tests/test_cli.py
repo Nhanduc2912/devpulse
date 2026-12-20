@@ -324,6 +324,22 @@ class CliTaskTests(unittest.TestCase):
         code, out = self._run_cli("habit", "streak", "1", "--as-of", "2026-12-18")
         self.assertEqual(code, 0)
         self.assertIn("current 2d, longest 2d, total 2 (today: yes)", out)
+        self.assertIn("[week: 2/6]", out)
+
+        code, out = self._run_cli(
+            "habit", "streak", "--as-of", "2026-12-18", "--table"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Week", out)
+        self.assertIn("2/6", out)
+
+        code, out = self._run_cli("habit", "uncheck", "1", "--date", "2026-12-18")
+        self.assertEqual(code, 0)
+        self.assertIn("Removed check-in for habit #1 on 2026-12-18", out)
+
+        code, out = self._run_cli("habit", "uncheck", "1", "--date", "2026-12-18")
+        self.assertEqual(code, 0)
+        self.assertIn("No check-in found for habit #1 on 2026-12-18", out)
 
         code, out = self._run_cli("habit", "rm", "1")
         self.assertEqual(code, 0)
