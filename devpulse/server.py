@@ -176,6 +176,37 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         return val
 
     @staticmethod
+    def _validate_tags(val: Any) -> Any:
+        if val is None or isinstance(val, str):
+            return val
+        if isinstance(val, list) and all(isinstance(item, str) for item in val):
+            return val
+        raise ValueError("Field 'tags' must be a string or list of strings.")
+
+    @staticmethod
+    def _extract_patch_updates(
+        data: dict[str, Any],
+        str_fields: tuple[str, ...],
+        *,
+        allow_tags: bool = True,
+        allow_nullable_due: bool = False,
+    ) -> dict[str, Any]:
+        updates: dict[str, Any] = {}
+        for field in str_fields:
+            if field in data:
+                updates[field] = DevPulseRequestHandler._require_str(data, field)
+        if allow_tags and "tags" in data:
+            updates["tags"] = DevPulseRequestHandler._validate_tags(data["tags"])
+        if allow_nullable_due and "due_date" in data:
+            due_val = data["due_date"]
+            if due_val is not None and not isinstance(due_val, str):
+                raise ValueError("Field 'due_date' must be a string or null.")
+            updates["due_date"] = due_val
+        if not updates:
+            raise ValueError("No updatable fields provided.")
+        return updates
+
+    @staticmethod
     def _parse_resource_path(
         path: str, resource: str
     ) -> tuple[int, str | None] | None:
@@ -400,7 +431,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 task = self.storage.add_task(
                     title,
                     priority=str(data.get("priority", "medium")),
-                    tags=data.get("tags"),
+                    tags=self._validate_tags(data.get("tags")),
                     due_date=data.get("due_date"),
                 )
                 self._send_json(HTTPStatus.CREATED, {"task": asdict(task)})
@@ -506,7 +537,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 note = self.storage.add_note(
                     title,
                     body=body,
-                    tags=data.get("tags") or (),
+                    tags=self._validate_tags(data.get("tags")) or (),
                 )
                 self._send_json(HTTPStatus.CREATED, {"note": asdict(note)})
                 return
@@ -520,7 +551,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     title,
                     language=language,
                     code=code,
-                    tags=data.get("tags") or (),
+                    tags=self._validate_tags(data.get("tags")) or (),
                 )
                 self._send_json(HTTPStatus.CREATED, {"snippet": asdict(snippet)})
                 return
@@ -533,79 +564,38 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
 
+        patch_routes = (
+            ("tasks", "task", "Task", self.storage.update_task, ("title", "priority"), True),
+            ("notes", "note", "Note", self.storage.update_note, ("title", "body"), False),
+            (
+                "snippets",
+                "snippet",
+                "Snippet",
+                self.storage.update_snippet,
+                ("title", "language", "code"),
+                False,
+            ),
+        )
         try:
-            task_match = self._parse_resource_path(path, "tasks")
-            if task_match is not None and task_match[1] is None:
-                task_id = task_match[0]
-                data = self._read_json_body()
-                updates: dict[str, Any] = {}
-                if "title" in data:
-                    updates["title"] = self._require_str(data, "title")
-                if "priority" in data:
-                    updates["priority"] = self._require_str(data, "priority")
-                if "tags" in data:
-                    updates["tags"] = data["tags"]
-                if "due_date" in data:
-                    due_val = data["due_date"]
-                    if due_val is not None and not isinstance(due_val, str):
-                        raise ValueError("Field 'due_date' must be a string or null.")
-                    updates["due_date"] = due_val
-                if not updates:
-                    raise ValueError("No updatable task fields provided.")
-                task = self.storage.update_task(task_id, **updates)
-                if task is None:
-                    self._send_error_json(
-                        HTTPStatus.NOT_FOUND, f"Task #{task_id} not found."
+            for resource, key, label, updater, str_fields, allow_due in patch_routes:
+                match = self._parse_resource_path(path, resource)
+                if match is not None and match[1] is None:
+                    item_id = match[0]
+                    data = self._read_json_body()
+                    updates = self._extract_patch_updates(
+                        data,
+                        str_fields,
+                        allow_tags=True,
+                        allow_nullable_due=allow_due,
                     )
+                    updated = updater(item_id, **updates)
+                    if updated is None:
+                        self._send_error_json(
+                            HTTPStatus.NOT_FOUND, f"{label} #{item_id} not found."
+                        )
+                        return
+                    self._send_json(HTTPStatus.OK, {key: asdict(updated)})
                     return
-                self._send_json(HTTPStatus.OK, {"task": asdict(task)})
-                return
-
-            note_match = self._parse_resource_path(path, "notes")
-            if note_match is not None and note_match[1] is None:
-                note_id = note_match[0]
-                data = self._read_json_body()
-                updates = {}
-                if "title" in data:
-                    updates["title"] = self._require_str(data, "title")
-                if "body" in data:
-                    updates["body"] = self._require_str(data, "body")
-                if "tags" in data:
-                    updates["tags"] = data["tags"]
-                if not updates:
-                    raise ValueError("No updatable note fields provided.")
-                note = self.storage.update_note(note_id, **updates)
-                if note is None:
-                    self._send_error_json(
-                        HTTPStatus.NOT_FOUND, f"Note #{note_id} not found."
-                    )
-                    return
-                self._send_json(HTTPStatus.OK, {"note": asdict(note)})
-                return
-
-            snippet_match = self._parse_resource_path(path, "snippets")
-            if snippet_match is not None and snippet_match[1] is None:
-                snippet_id = snippet_match[0]
-                data = self._read_json_body()
-                updates = {}
-                if "title" in data:
-                    updates["title"] = self._require_str(data, "title")
-                if "language" in data:
-                    updates["language"] = self._require_str(data, "language")
-                if "code" in data:
-                    updates["code"] = self._require_str(data, "code")
-                if "tags" in data:
-                    updates["tags"] = data["tags"]
-                if not updates:
-                    raise ValueError("No updatable snippet fields provided.")
-                snippet = self.storage.update_snippet(snippet_id, **updates)
-                if snippet is None:
-                    self._send_error_json(
-                        HTTPStatus.NOT_FOUND, f"Snippet #{snippet_id} not found."
-                    )
-                    return
-                self._send_json(HTTPStatus.OK, {"snippet": asdict(snippet)})
-                return
 
             self._send_error_json(HTTPStatus.NOT_FOUND, f"Unknown endpoint: {path}")
         except ValueError as exc:

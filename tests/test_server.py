@@ -375,6 +375,52 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("error", err)
 
+    def test_patch_and_payload_validation_edge_cases(self) -> None:
+        status, bad_tags = self._request_json(
+            "/api/tasks",
+            method="POST",
+            body={"title": "Bad tags", "tags": 123},  # type: ignore[dict-item]
+        )
+        self.assertEqual(status, 400)
+        self.assertIn("tags", bad_tags["error"])
+
+        status, created = self._request_json(
+            "/api/tasks", method="POST", body={"title": "Valid"}
+        )
+        task_id = created["task"]["id"]
+
+        status, bad_due = self._request_json(
+            f"/api/tasks/{task_id}",
+            method="PATCH",
+            body={"due_date": 20261231},
+        )
+        self.assertEqual(status, 400)
+
+        status, missing_snip = self._request_json(
+            "/api/snippets/9999",
+            method="PATCH",
+            body={"title": "Missing"},
+        )
+        self.assertEqual(status, 404)
+
+        status, unknown_patch = self._request_json(
+            "/api/unknown/1",
+            method="PATCH",
+            body={"title": "Nope"},
+        )
+        self.assertEqual(status, 404)
+
+        req = Request(
+            f"{self.base_url}/api/tasks",
+            data=b"[1, 2, 3]",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(HTTPError) as ctx:
+            urlopen(req, timeout=5)
+        self.assertEqual(ctx.exception.code, 400)
+        ctx.exception.close()
+
 
 if __name__ == "__main__":
     unittest.main()
