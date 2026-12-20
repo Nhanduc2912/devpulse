@@ -61,6 +61,31 @@ class StorageSnippetTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.add_snippet("Valid", "python", "   ")
 
+    def test_update_snippet_and_language_counts(self) -> None:
+        s1 = self.storage.add_snippet("Parse JSON", "Python", "json.loads(s)", tags="json")
+        self.storage.add_snippet("List files", "Bash", "ls -la")
+        self.storage.add_snippet("Dict comp", "python", "{k: v for k, v in items}")
+
+        counts = self.storage.count_snippets_by_language()
+        self.assertEqual(counts, [("python", 2), ("bash", 1)])
+
+        updated = self.storage.update_snippet(
+            s1.id,
+            title="Parse JSON safely",
+            language="TypeScript",
+            code="JSON.parse(s)",
+            tags="ts,json",
+        )
+        assert updated is not None
+        self.assertEqual(updated.title, "Parse JSON safely")
+        self.assertEqual(updated.language, "typescript")
+        self.assertEqual(updated.code, "JSON.parse(s)")
+        self.assertEqual(updated.tags, ("ts", "json"))
+
+        self.assertIsNone(self.storage.update_snippet(999, title="Missing"))
+        with self.assertRaises(ValueError):
+            self.storage.update_snippet(s1.id, code="   ")
+
 
 if __name__ == "__main__":
     unittest.main()

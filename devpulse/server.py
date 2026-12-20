@@ -357,6 +357,18 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if path == "/api/snippets/languages":
+                counts = self.storage.count_snippets_by_language()
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "languages": [
+                            {"language": lang, "count": count} for lang, count in counts
+                        ]
+                    },
+                )
+                return
+
             if path == "/api/export":
                 fmt = self._first_param(query, "format") or "json"
                 entity = self._first_param(query, "entity") or "all"
@@ -562,6 +574,30 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     )
                     return
                 self._send_json(HTTPStatus.OK, {"note": asdict(note)})
+                return
+
+            snippet_match = self._parse_resource_path(path, "snippets")
+            if snippet_match is not None and snippet_match[1] is None:
+                snippet_id = snippet_match[0]
+                data = self._read_json_body()
+                updates = {}
+                if "title" in data:
+                    updates["title"] = self._require_str(data, "title")
+                if "language" in data:
+                    updates["language"] = self._require_str(data, "language")
+                if "code" in data:
+                    updates["code"] = self._require_str(data, "code")
+                if "tags" in data:
+                    updates["tags"] = data["tags"]
+                if not updates:
+                    raise ValueError("No updatable snippet fields provided.")
+                snippet = self.storage.update_snippet(snippet_id, **updates)
+                if snippet is None:
+                    self._send_error_json(
+                        HTTPStatus.NOT_FOUND, f"Snippet #{snippet_id} not found."
+                    )
+                    return
+                self._send_json(HTTPStatus.OK, {"snippet": asdict(snippet)})
                 return
 
             self._send_error_json(HTTPStatus.NOT_FOUND, f"Unknown endpoint: {path}")

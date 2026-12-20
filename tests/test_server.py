@@ -300,6 +300,21 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(len(snippets_list["snippets"]), 1)
 
+        status, lang_counts = self._request_json("/api/snippets/languages")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            lang_counts["languages"], [{"language": "python", "count": 1}]
+        )
+
+        status, patched_snip = self._request_json(
+            f"/api/snippets/{snippet_id}",
+            method="PATCH",
+            body={"title": "Hello v2", "code": "print('hello')"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(patched_snip["snippet"]["title"], "Hello v2")
+        self.assertEqual(patched_snip["snippet"]["code"], "print('hello')")
+
         status, del_snip = self._request_json(f"/api/snippets/{snippet_id}", method="DELETE")
         self.assertEqual(status, 200)
 

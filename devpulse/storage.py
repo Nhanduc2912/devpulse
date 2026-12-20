@@ -800,6 +800,71 @@ class Storage:
             cursor = conn.execute("DELETE FROM snippets WHERE id = ?", (snippet_id,))
             return cursor.rowcount > 0
 
+    def update_snippet(
+        self,
+        snippet_id: int,
+        *,
+        title: str | Any = _UNSET,
+        language: str | Any = _UNSET,
+        code: str | Any = _UNSET,
+        tags: Iterable[str] | str | None | Any = _UNSET,
+    ) -> Snippet | None:
+        """Update mutable fields on an existing snippet."""
+        existing = self.get_snippet(snippet_id)
+        if existing is None:
+            return None
+
+        if title is _UNSET:
+            new_title = existing.title
+        else:
+            new_title = str(title).strip()
+            if not new_title:
+                raise ValueError("Snippet title cannot be empty.")
+
+        if language is _UNSET:
+            new_lang = existing.language
+        else:
+            new_lang = str(language).strip().lower()
+            if not new_lang:
+                raise ValueError("Snippet language cannot be empty.")
+
+        if code is _UNSET:
+            new_code = existing.code
+        else:
+            new_code = str(code)
+            if not new_code.strip():
+                raise ValueError("Snippet code cannot be empty.")
+
+        if tags is _UNSET:
+            new_tags = existing.tags
+            tags_str = ",".join(new_tags)
+        else:
+            new_tags, tags_str = self._serialize_tags(tags)
+
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE snippets SET title = ?, language = ?, code = ?, tags = ? WHERE id = ?",
+                (new_title, new_lang, new_code, tags_str, snippet_id),
+            )
+
+        return Snippet(
+            id=existing.id,
+            title=new_title,
+            language=new_lang,
+            code=new_code,
+            created_at=existing.created_at,
+            tags=new_tags,
+        )
+
+    def count_snippets_by_language(self) -> list[tuple[str, int]]:
+        """Return (language, count) pairs ordered by count descending."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT language, COUNT(*) AS cnt FROM snippets GROUP BY language "
+                "ORDER BY cnt DESC, language ASC"
+            ).fetchall()
+        return [(row["language"], int(row["cnt"])) for row in rows]
+
     @staticmethod
     def _row_to_habit(row: sqlite3.Row) -> Habit:
         return Habit(

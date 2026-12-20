@@ -255,6 +255,26 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("json.loads(text)", out)
 
+        code, out = self._run_cli("snippet", "langs")
+        self.assertEqual(code, 0)
+        self.assertIn("python: 1", out)
+
+        code, out = self._run_cli(
+            "snippet",
+            "edit",
+            "1",
+            "--title",
+            "Parse JSON",
+            "--code",
+            "json.loads(raw)",
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("[1] Updated snippet (python): Parse JSON", out)
+
+        code, out = self._run_cli("snippet", "edit", "1")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", out)
+
         code, out = self._run_cli("snippet", "rm", "1")
         self.assertEqual(code, 0)
         self.assertIn("Deleted snippet #1.", out)

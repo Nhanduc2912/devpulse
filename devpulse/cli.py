@@ -249,6 +249,19 @@ def build_parser() -> argparse.ArgumentParser:
     snippet_get = snippet_sub.add_parser("get", help="Print a saved snippet.")
     snippet_get.add_argument("snippet_id", type=int, help="Numeric snippet ID.")
 
+    snippet_edit = snippet_sub.add_parser("edit", help="Edit a saved snippet.")
+    snippet_edit.add_argument("snippet_id", type=int, help="Numeric snippet ID.")
+    snippet_edit.add_argument("--title", default=None, help="New snippet title.")
+    snippet_edit.add_argument("--lang", default=None, help="New programming language.")
+    snippet_edit.add_argument("--code", default=None, help="New snippet source code.")
+    snippet_edit.add_argument(
+        "--tags",
+        default=None,
+        help="Replacement comma-separated tags (use empty string to clear).",
+    )
+
+    snippet_sub.add_parser("langs", help="Show snippet counts by language.")
+
     snippet_rm = snippet_sub.add_parser("rm", help="Delete a snippet.")
     snippet_rm.add_argument("snippet_id", type=int, help="Numeric snippet ID.")
 
@@ -721,6 +734,42 @@ def _handle_snippet(args: argparse.Namespace, storage: Storage) -> int:
             return 1
         tag_str = f"Tags: {', '.join(snippet.tags)}\n" if snippet.tags else ""
         print(f"# {snippet.title} ({snippet.language})\n{tag_str}{snippet.code}")
+        return 0
+    if args.snippet_action == "edit":
+        if (
+            args.title is None
+            and args.lang is None
+            and args.code is None
+            and args.tags is None
+        ):
+            print("Error: Specify at least one field to update.")
+            return 1
+        try:
+            snippet = storage.update_snippet(
+                args.snippet_id,
+                title=args.title if args.title is not None else _UNSET,
+                language=args.lang if args.lang is not None else _UNSET,
+                code=args.code if args.code is not None else _UNSET,
+                tags=args.tags if args.tags is not None else _UNSET,
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        if snippet is None:
+            print(f"Snippet #{args.snippet_id} not found.")
+            return 1
+        tag_str = f" [{', '.join(snippet.tags)}]" if snippet.tags else ""
+        print(
+            f"[{snippet.id}] Updated snippet ({snippet.language}): {snippet.title}{tag_str}"
+        )
+        return 0
+    if args.snippet_action == "langs":
+        counts = storage.count_snippets_by_language()
+        if not counts:
+            print("No snippets found.")
+            return 0
+        for lang, count in counts:
+            print(f"{lang}: {count}")
         return 0
     if args.snippet_action == "rm":
         if storage.delete_snippet(args.snippet_id):
