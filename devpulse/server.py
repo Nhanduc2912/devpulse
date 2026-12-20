@@ -542,6 +542,28 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, {"task": asdict(task)})
                 return
 
+            note_match = self._parse_resource_path(path, "notes")
+            if note_match is not None and note_match[1] is None:
+                note_id = note_match[0]
+                data = self._read_json_body()
+                updates = {}
+                if "title" in data:
+                    updates["title"] = self._require_str(data, "title")
+                if "body" in data:
+                    updates["body"] = self._require_str(data, "body")
+                if "tags" in data:
+                    updates["tags"] = data["tags"]
+                if not updates:
+                    raise ValueError("No updatable note fields provided.")
+                note = self.storage.update_note(note_id, **updates)
+                if note is None:
+                    self._send_error_json(
+                        HTTPStatus.NOT_FOUND, f"Note #{note_id} not found."
+                    )
+                    return
+                self._send_json(HTTPStatus.OK, {"note": asdict(note)})
+                return
+
             self._send_error_json(HTTPStatus.NOT_FOUND, f"Unknown endpoint: {path}")
         except ValueError as exc:
             self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))

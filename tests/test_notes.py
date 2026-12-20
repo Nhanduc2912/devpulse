@@ -52,6 +52,28 @@ class StorageNoteTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.add_note("   ", body="Some body")
 
+    def test_update_note(self) -> None:
+        note = self.storage.add_note("Old title", body="Initial body", tags="draft")
+        updated = self.storage.update_note(
+            note.id,
+            title="New title",
+            body="Refined body",
+            tags="arch,review",
+        )
+        assert updated is not None
+        self.assertEqual(updated.title, "New title")
+        self.assertEqual(updated.body, "Refined body")
+        self.assertEqual(updated.tags, ("arch", "review"))
+
+        partial = self.storage.update_note(note.id, body="Only body changed")
+        assert partial is not None
+        self.assertEqual(partial.title, "New title")
+        self.assertEqual(partial.body, "Only body changed")
+
+        self.assertIsNone(self.storage.update_note(999, title="Missing"))
+        with self.assertRaises(ValueError):
+            self.storage.update_note(note.id, title="   ")
+
 
 if __name__ == "__main__":
     unittest.main()

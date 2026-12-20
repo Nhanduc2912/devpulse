@@ -266,6 +266,25 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(len(notes_list["notes"]), 1)
 
+        status, patched_note = self._request_json(
+            f"/api/notes/{note_id}",
+            method="PATCH",
+            body={"title": "Design v2", "body": "REST + PATCH"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(patched_note["note"]["title"], "Design v2")
+        self.assertEqual(patched_note["note"]["body"], "REST + PATCH")
+
+        status, empty_note_patch = self._request_json(
+            f"/api/notes/{note_id}", method="PATCH", body={}
+        )
+        self.assertEqual(status, 400)
+
+        status, missing_note_patch = self._request_json(
+            "/api/notes/9999", method="PATCH", body={"title": "Missing"}
+        )
+        self.assertEqual(status, 404)
+
         status, del_note = self._request_json(f"/api/notes/{note_id}", method="DELETE")
         self.assertEqual(status, 200)
 

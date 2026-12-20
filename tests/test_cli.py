@@ -206,6 +206,24 @@ class CliTaskTests(unittest.TestCase):
         self.assertIn("# Daily log (#1)", out)
         self.assertIn("Implemented SQLite note persistence.", out)
 
+        code, out = self._run_cli(
+            "note",
+            "edit",
+            "1",
+            "--title",
+            "Updated log",
+            "--body",
+            "Added edit support.",
+            "--tags",
+            "journal,updated",
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("[1] Updated note: Updated log [journal, updated]", out)
+
+        code, out = self._run_cli("note", "edit", "1")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", out)
+
         code, out = self._run_cli("note", "rm", "1")
         self.assertEqual(code, 0)
         self.assertIn("Deleted note #1.", out)

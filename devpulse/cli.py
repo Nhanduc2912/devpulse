@@ -219,6 +219,16 @@ def build_parser() -> argparse.ArgumentParser:
     note_show = note_sub.add_parser("show", help="Show full note details.")
     note_show.add_argument("note_id", type=int, help="Numeric note ID.")
 
+    note_edit = note_sub.add_parser("edit", help="Edit an existing note.")
+    note_edit.add_argument("note_id", type=int, help="Numeric note ID.")
+    note_edit.add_argument("--title", default=None, help="New note title.")
+    note_edit.add_argument("--body", default=None, help="New note body.")
+    note_edit.add_argument(
+        "--tags",
+        default=None,
+        help="Replacement comma-separated tags (use empty string to clear).",
+    )
+
     note_rm = note_sub.add_parser("rm", help="Delete a note.")
     note_rm.add_argument("note_id", type=int, help="Numeric note ID.")
 
@@ -646,6 +656,26 @@ def _handle_note(args: argparse.Namespace, storage: Storage) -> int:
         print(f"# {note.title} (#{note.id})\nCreated: {note.created_at}\n{tag_str}")
         if note.body:
             print(note.body)
+        return 0
+    if args.note_action == "edit":
+        if args.title is None and args.body is None and args.tags is None:
+            print("Error: Specify at least one field to update.")
+            return 1
+        try:
+            note = storage.update_note(
+                args.note_id,
+                title=args.title if args.title is not None else _UNSET,
+                body=args.body if args.body is not None else _UNSET,
+                tags=args.tags if args.tags is not None else _UNSET,
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        if note is None:
+            print(f"Note #{args.note_id} not found.")
+            return 1
+        tag_str = f" [{', '.join(note.tags)}]" if note.tags else ""
+        print(f"[{note.id}] Updated note: {note.title}{tag_str}")
         return 0
     if args.note_action == "rm":
         if storage.delete_note(args.note_id):

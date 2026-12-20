@@ -673,6 +673,47 @@ class Storage:
             cursor = conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
             return cursor.rowcount > 0
 
+    def update_note(
+        self,
+        note_id: int,
+        *,
+        title: str | Any = _UNSET,
+        body: str | Any = _UNSET,
+        tags: Iterable[str] | str | None | Any = _UNSET,
+    ) -> Note | None:
+        """Update title, body, or tags on an existing note."""
+        existing = self.get_note(note_id)
+        if existing is None:
+            return None
+
+        if title is _UNSET:
+            new_title = existing.title
+        else:
+            new_title = str(title).strip()
+            if not new_title:
+                raise ValueError("Note title cannot be empty.")
+
+        new_body = existing.body if body is _UNSET else str(body).strip()
+        if tags is _UNSET:
+            new_tags = existing.tags
+            tags_str = ",".join(new_tags)
+        else:
+            new_tags, tags_str = self._serialize_tags(tags)
+
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE notes SET title = ?, body = ?, tags = ? WHERE id = ?",
+                (new_title, new_body, tags_str, note_id),
+            )
+
+        return Note(
+            id=existing.id,
+            title=new_title,
+            body=new_body,
+            created_at=existing.created_at,
+            tags=new_tags,
+        )
+
     @staticmethod
     def _row_to_snippet(row: sqlite3.Row) -> Snippet:
         return Snippet(
