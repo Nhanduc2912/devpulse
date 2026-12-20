@@ -8,7 +8,11 @@ from pathlib import Path
 from typing import Sequence
 
 from devpulse import __version__
-from devpulse.analytics import compute_daily_stats, compute_weekly_stats
+from devpulse.analytics import (
+    compute_daily_stats,
+    compute_trend_stats,
+    compute_weekly_stats,
+)
 from devpulse.completion import SUPPORTED_SHELLS, generate_completion
 from devpulse.config import Config
 from devpulse.export import (
@@ -341,12 +345,38 @@ def build_parser() -> argparse.ArgumentParser:
         help="Include per-day breakdown table.",
     )
 
-    stats_export = stats_sub.add_parser("export", help="Export daily or weekly stats.")
+    stats_trends = stats_sub.add_parser(
+        "trends", help="Show multi-day productivity trend series."
+    )
+    stats_trends.add_argument(
+        "--days",
+        type=int,
+        default=14,
+        help="Number of days in trend window (1-90, default: 14).",
+    )
+    stats_trends.add_argument(
+        "--end-date",
+        default=None,
+        help="Window end date in YYYY-MM-DD format (default: today UTC).",
+    )
+    stats_trends.add_argument(
+        "--table",
+        action="store_true",
+        help="Include per-day breakdown table.",
+    )
+
+    stats_export = stats_sub.add_parser("export", help="Export daily, weekly, or trend stats.")
     stats_export.add_argument(
         "--period",
-        choices=["daily", "weekly"],
+        choices=["daily", "weekly", "trends"],
         default="weekly",
         help="Stats window to export (default: weekly).",
+    )
+    stats_export.add_argument(
+        "--days",
+        type=int,
+        default=14,
+        help="Trend window days when --period is trends (default: 14).",
     )
     stats_export.add_argument(
         "--date",
@@ -882,6 +912,28 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
     return 1
 
 
+def _print_stats_days_table(days: Sequence[object]) -> None:
+    rows = [
+        [
+            day.date,
+            day.tasks_completed,
+            day.focus_minutes,
+            day.notes_created,
+            day.snippets_created,
+            day.habit_checkins,
+        ]
+        for day in days
+    ]
+    print()
+    print(
+        render_table(
+            ["Date", "Tasks Done", "Focus (m)", "Notes", "Snippets", "Habits"],
+            rows,
+            use_color=supports_color(),
+        )
+    )
+
+
 def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
     if args.stats_action == "daily":
         try:
@@ -909,33 +961,38 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             f"  Habits: {stats.habit_checkins} check-ins across {stats.active_habits} tracked"
         )
         if args.breakdown:
-            rows = [
-                [
-                    day.date,
-                    day.tasks_completed,
-                    day.focus_minutes,
-                    day.notes_created,
-                    day.snippets_created,
-                    day.habit_checkins,
-                ]
-                for day in stats.days
-            ]
-            print()
-            print(
-                render_table(
-                    ["Date", "Tasks Done", "Focus (m)", "Notes", "Snippets", "Habits"],
-                    rows,
-                    use_color=supports_color(),
-                )
+            _print_stats_days_table(stats.days)
+        return 0
+    if args.stats_action == "trends":
+        try:
+            trends = compute_trend_stats(
+                storage, days=args.days, end_date=args.end_date
             )
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        print(
+            f"Trend Stats ({trends.window_days}d: {trends.start_date} to {trends.end_date})"
+        )
+        print(
+            f"  Tasks: {trends.tasks_completed} completed / {trends.tasks_created} created"
+        )
+        print(f"  Focus: {trends.focus_sessions} sessions ({trends.focus_minutes}m)")
+        print(f"  Notes: {trends.notes_created} | Snippets: {trends.snippets_created}")
+        print(f"  Habit check-ins: {trends.habit_checkins}")
+        if args.table:
+            _print_stats_days_table(trends.days)
         return 0
     if args.stats_action == "export":
         try:
-            stats = (
-                compute_daily_stats(storage, target_date=args.date)
-                if args.period == "daily"
-                else compute_weekly_stats(storage, end_date=args.date)
-            )
+            if args.period == "daily":
+                stats = compute_daily_stats(storage, target_date=args.date)
+            elif args.period == "trends":
+                stats = compute_trend_stats(
+                    storage, days=args.days, end_date=args.date
+                )
+            else:
+                stats = compute_weekly_stats(storage, end_date=args.date)
             output_path = Path(args.output) if args.output else None
             content = export_stats(stats, fmt=args.format, output_path=output_path)
         except ValueError as exc:

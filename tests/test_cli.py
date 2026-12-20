@@ -369,6 +369,21 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Error:", out)
 
+        code, out = self._run_cli("stats", "trends", "--days", "5", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Trend Stats (5d:", out)
+        self.assertIn("Focus (m)", out)
+
+        code, out = self._run_cli("stats", "trends", "--days", "0")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", out)
+
+        code, out = self._run_cli(
+            "stats", "export", "--period", "trends", "--days", "5", "--format", "md"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("# Trend Stats (5 days:", out)
+
     def test_export_cli_workflow(self) -> None:
         self._run_cli("task", "add", "Exportable task", "--priority", "high")
         self._run_cli("habit", "add", "Daily review")

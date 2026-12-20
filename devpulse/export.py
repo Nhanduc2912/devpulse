@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from devpulse.analytics import DailyStats, WeeklyStats
+from devpulse.analytics import DailyStats, TrendStats, WeeklyStats
 from devpulse.storage import Storage
 
 SUPPORTED_FORMATS = ("json", "csv", "md")
@@ -203,11 +203,11 @@ def export_snapshot(
 
 
 def export_stats(
-    stats: DailyStats | WeeklyStats,
+    stats: DailyStats | WeeklyStats | TrendStats,
     fmt: str = "json",
     output_path: Path | None = None,
 ) -> str:
-    """Export daily or weekly analytics in json, csv, or md format."""
+    """Export daily, weekly, or trend analytics in json, csv, or md format."""
     if fmt not in SUPPORTED_FORMATS:
         raise ValueError(f"Unsupported export format: {fmt}")
     if fmt == "json":
@@ -227,7 +227,7 @@ def export_stats(
                 "habit_checkins",
             ]
         )
-        rows = stats.days if isinstance(stats, WeeklyStats) else (stats,)
+        rows = stats.days if isinstance(stats, (WeeklyStats, TrendStats)) else (stats,)
         for row in rows:
             writer.writerow(
                 [
@@ -246,6 +246,12 @@ def export_stats(
         if isinstance(stats, WeeklyStats):
             header = f"# Weekly Stats ({stats.start_date} to {stats.end_date})"
             extra = f"- Active habits: {stats.active_habits}"
+        elif isinstance(stats, TrendStats):
+            header = (
+                f"# Trend Stats ({stats.window_days} days: "
+                f"{stats.start_date} to {stats.end_date})"
+            )
+            extra = None
         else:
             header = f"# Daily Stats ({stats.date})"
             extra = None

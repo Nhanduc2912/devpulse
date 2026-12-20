@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from devpulse.analytics import compute_daily_stats, compute_weekly_stats
+from devpulse.analytics import compute_daily_stats, compute_trend_stats, compute_weekly_stats
 from devpulse.export import export_snapshot, export_stats
 from devpulse.storage import Storage
 
@@ -69,6 +69,13 @@ class ExportTests(unittest.TestCase):
 
         weekly_md = export_stats(weekly, fmt="md")
         self.assertIn("# Weekly Stats", weekly_md)
+
+        trends = compute_trend_stats(self.storage, days=5, end_date="2026-12-18")
+        trends_csv = export_stats(trends, fmt="csv")
+        trend_rows = list(csv.reader(io.StringIO(trends_csv)))
+        self.assertEqual(len(trend_rows), 6)  # header + 5 days
+        trends_md = export_stats(trends, fmt="md")
+        self.assertIn("# Trend Stats (5 days:", trends_md)
 
         with self.assertRaises(ValueError):
             export_snapshot(self.storage, fmt="xml")
