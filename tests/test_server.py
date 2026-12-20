@@ -143,6 +143,26 @@ class ServerApiTests(unittest.TestCase):
         status, missing_reopen = self._request_json("/api/tasks/9999/reopen", method="POST")
         self.assertEqual(status, 404)
 
+        status, patched = self._request_json(
+            f"/api/tasks/{task_id}",
+            method="PATCH",
+            body={"title": "Updated REST API", "priority": "medium", "due_date": None},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(patched["task"]["title"], "Updated REST API")
+        self.assertEqual(patched["task"]["priority"], "medium")
+        self.assertIsNone(patched["task"]["due_date"])
+
+        status, empty_patch = self._request_json(
+            f"/api/tasks/{task_id}", method="PATCH", body={}
+        )
+        self.assertEqual(status, 400)
+
+        status, missing_patch = self._request_json(
+            "/api/tasks/9999", method="PATCH", body={"title": "Ghost"}
+        )
+        self.assertEqual(status, 404)
+
         status, del_res = self._request_json(f"/api/tasks/{task_id}", method="DELETE")
         self.assertEqual(status, 200)
         self.assertTrue(del_res["deleted"])

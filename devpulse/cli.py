@@ -19,7 +19,7 @@ from devpulse.export import (
 )
 from devpulse.formatting import render_table, supports_color
 from devpulse.server import create_server
-from devpulse.storage import Storage
+from devpulse.storage import _UNSET, Storage
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -96,6 +96,31 @@ def build_parser() -> argparse.ArgumentParser:
 
     reopen_cmd = task_sub.add_parser("reopen", help="Reopen a completed task.")
     reopen_cmd.add_argument("task_id", type=int, help="Numeric task ID.")
+
+    edit_cmd = task_sub.add_parser("edit", help="Edit an existing task.")
+    edit_cmd.add_argument("task_id", type=int, help="Numeric task ID.")
+    edit_cmd.add_argument("--title", default=None, help="New task title.")
+    edit_cmd.add_argument(
+        "--priority",
+        choices=["low", "medium", "high"],
+        default=None,
+        help="New task priority level.",
+    )
+    edit_cmd.add_argument(
+        "--tags",
+        default=None,
+        help="Replacement comma-separated tags (use empty string to clear).",
+    )
+    edit_cmd.add_argument(
+        "--due",
+        default=None,
+        help="New due date in YYYY-MM-DD format.",
+    )
+    edit_cmd.add_argument(
+        "--clear-due",
+        action="store_true",
+        help="Clear the task due date.",
+    )
 
     rm_cmd = task_sub.add_parser("rm", help="Delete a task.")
     rm_cmd.add_argument("task_id", type=int, help="Numeric task ID.")
@@ -415,6 +440,40 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
             return 0
         print(f"Task #{args.task_id} not found or not completed.")
         return 1
+    if args.task_action == "edit":
+        if args.due is not None and args.clear_due:
+            print("Error: Cannot use --due and --clear-due together.")
+            return 1
+        if (
+            args.title is None
+            and args.priority is None
+            and args.tags is None
+            and args.due is None
+            and not args.clear_due
+        ):
+            print("Error: Specify at least one field to update.")
+            return 1
+        try:
+            task = storage.update_task(
+                args.task_id,
+                title=args.title if args.title is not None else _UNSET,
+                priority=args.priority if args.priority is not None else _UNSET,
+                tags=args.tags if args.tags is not None else _UNSET,
+                due_date=(
+                    None
+                    if args.clear_due
+                    else (args.due if args.due is not None else _UNSET)
+                ),
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        if task is None:
+            print(f"Task #{args.task_id} not found.")
+            return 1
+        meta = _format_task_meta(task.tags, task.due_date)
+        print(f"[{task.id}] Updated ({task.priority}): {task.title}{meta}")
+        return 0
     if args.task_action == "rm":
         if storage.delete_task(args.task_id):
             print(f"Deleted task #{args.task_id}.")

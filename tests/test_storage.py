@@ -162,6 +162,36 @@ class StorageTaskTests(unittest.TestCase):
             [],
         )
 
+    def test_update_task_fields_and_validation(self) -> None:
+        task = self.storage.add_task(
+            "Initial title", priority="low", tags="draft", due_date="2026-12-20"
+        )
+        updated = self.storage.update_task(
+            task.id,
+            title="Refined title",
+            priority="high",
+            tags="api,release",
+            due_date=None,
+        )
+        self.assertIsNotNone(updated)
+        assert updated is not None
+        self.assertEqual(updated.title, "Refined title")
+        self.assertEqual(updated.priority, "high")
+        self.assertEqual(updated.tags, ("api", "release"))
+        self.assertIsNone(updated.due_date)
+
+        # Partial update keeps unmodified fields
+        partial = self.storage.update_task(task.id, due_date="2026-12-31")
+        assert partial is not None
+        self.assertEqual(partial.title, "Refined title")
+        self.assertEqual(partial.due_date, "2026-12-31")
+
+        self.assertIsNone(self.storage.update_task(999, title="Missing"))
+        with self.assertRaises(ValueError):
+            self.storage.update_task(task.id, title="   ")
+        with self.assertRaises(ValueError):
+            self.storage.update_task(task.id, priority="urgent")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Iterable, Iterator
+from typing import Any, Iterable, Iterator
+
+_UNSET: Any = object()
 
 
 SCHEMA_SQL = """
@@ -390,6 +392,62 @@ class Storage:
                 (task_id,),
             )
             return cursor.rowcount > 0
+
+    def update_task(
+        self,
+        task_id: int,
+        *,
+        title: str | Any = _UNSET,
+        priority: str | Any = _UNSET,
+        tags: Iterable[str] | str | None | Any = _UNSET,
+        due_date: str | None | Any = _UNSET,
+    ) -> Task | None:
+        """Update mutable fields on an existing task. Returns updated Task or None."""
+        existing = self.get_task(task_id)
+        if existing is None:
+            return None
+
+        if title is _UNSET:
+            new_title = existing.title
+        else:
+            new_title = str(title).strip()
+            if not new_title:
+                raise ValueError("Task title cannot be empty.")
+
+        if priority is _UNSET:
+            new_priority = existing.priority
+        else:
+            if priority not in {"low", "medium", "high"}:
+                raise ValueError(f"Invalid priority: {priority}")
+            new_priority = str(priority)
+
+        if tags is _UNSET:
+            new_tags = existing.tags
+            tags_str = ",".join(new_tags)
+        else:
+            new_tags, tags_str = self._serialize_tags(tags)
+
+        if due_date is _UNSET:
+            new_due = existing.due_date
+        else:
+            new_due = self._parse_due_date(due_date)
+
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE tasks SET title = ?, priority = ?, tags = ?, due_date = ? WHERE id = ?",
+                (new_title, new_priority, tags_str, new_due, task_id),
+            )
+
+        return Task(
+            id=existing.id,
+            title=new_title,
+            priority=new_priority,
+            status=existing.status,
+            created_at=existing.created_at,
+            completed_at=existing.completed_at,
+            tags=new_tags,
+            due_date=new_due,
+        )
 
     def delete_task(self, task_id: int) -> bool:
         """Delete a task by ID. Returns True if a row was removed."""

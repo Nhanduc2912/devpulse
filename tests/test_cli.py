@@ -66,6 +66,42 @@ class CliTaskTests(unittest.TestCase):
         self.assertIn("Past due item", out)
         self.assertNotIn("Future item", out)
 
+    def test_task_edit_command(self) -> None:
+        self._run_cli(
+            "task",
+            "add",
+            "Draft task",
+            "--priority",
+            "low",
+            "--tags",
+            "old",
+            "--due",
+            "2026-12-25",
+        )
+        code, out = self._run_cli(
+            "task",
+            "edit",
+            "1",
+            "--title",
+            "Final task",
+            "--priority",
+            "high",
+            "--tags",
+            "new,api",
+            "--clear-due",
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("[1] Updated (high): Final task [new, api]", out)
+        self.assertNotIn("due:", out)
+
+        code, out = self._run_cli("task", "edit", "1")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", out)
+
+        code, out = self._run_cli("task", "edit", "99", "--title", "Missing")
+        self.assertEqual(code, 1)
+        self.assertIn("not found", out)
+
     def test_task_tags_due_search_and_sort(self) -> None:
         code, out = self._run_cli(
             "task",

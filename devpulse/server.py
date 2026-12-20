@@ -500,6 +500,42 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         except ValueError as exc:
             self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
 
+    def do_PATCH(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        try:
+            task_match = self._parse_resource_path(path, "tasks")
+            if task_match is not None and task_match[1] is None:
+                task_id = task_match[0]
+                data = self._read_json_body()
+                updates: dict[str, Any] = {}
+                if "title" in data:
+                    updates["title"] = self._require_str(data, "title")
+                if "priority" in data:
+                    updates["priority"] = self._require_str(data, "priority")
+                if "tags" in data:
+                    updates["tags"] = data["tags"]
+                if "due_date" in data:
+                    due_val = data["due_date"]
+                    if due_val is not None and not isinstance(due_val, str):
+                        raise ValueError("Field 'due_date' must be a string or null.")
+                    updates["due_date"] = due_val
+                if not updates:
+                    raise ValueError("No updatable task fields provided.")
+                task = self.storage.update_task(task_id, **updates)
+                if task is None:
+                    self._send_error_json(
+                        HTTPStatus.NOT_FOUND, f"Task #{task_id} not found."
+                    )
+                    return
+                self._send_json(HTTPStatus.OK, {"task": asdict(task)})
+                return
+
+            self._send_error_json(HTTPStatus.NOT_FOUND, f"Unknown endpoint: {path}")
+        except ValueError as exc:
+            self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
+
     def do_DELETE(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         path = parsed.path
