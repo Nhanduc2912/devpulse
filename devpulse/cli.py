@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import json
 import webbrowser
 from pathlib import Path
 from typing import Sequence
 
 from devpulse import __version__
 from devpulse.analytics import (
+    build_dashboard_summary,
     compute_daily_stats,
     compute_trend_stats,
     compute_weekly_stats,
@@ -446,6 +448,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--quiet",
         action="store_true",
         help="Suppress HTTP request access logs.",
+    )
+
+    summary_parser = subparsers.add_parser(
+        "summary", help="Show a daily productivity snapshot."
+    )
+    summary_parser.add_argument(
+        "--date",
+        default=None,
+        help="Target date in YYYY-MM-DD format (default: today UTC).",
+    )
+    summary_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Print summary payload as JSON.",
     )
 
     return parser
@@ -1053,6 +1069,42 @@ def _handle_serve(args: argparse.Namespace, storage: Storage) -> int:
     return 0
 
 
+def _handle_summary(args: argparse.Namespace, storage: Storage) -> int:
+    try:
+        summary = build_dashboard_summary(storage, target_date=args.date)
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+    if args.json:
+        print(json.dumps(summary, indent=2))
+        return 0
+    counts = summary["counts"]
+    daily = summary["daily"]
+    weekly = summary["weekly"]
+    active = summary["active_session"]
+    timer_text = (
+        f"{active['label']} ({active['duration_minutes']}m)"
+        if active is not None
+        else "idle"
+    )
+    print(f"DevPulse Summary ({summary['date']})")
+    print(
+        f"  Tasks: {counts['tasks_open']} open ({counts['tasks_overdue']} overdue), "
+        f"{counts['tasks_done']} done"
+    )
+    print(
+        f"  Focus today: {daily['focus_minutes']}m ({daily['focus_sessions']} sessions) "
+        f"| 7d: {weekly['focus_minutes']}m"
+    )
+    print(f"  Active timer: {timer_text}")
+    print(
+        f"  Habits: {counts['habits']} tracked, top streak {summary['top_streak']}d, "
+        f"{daily['habit_checkins']} check-ins today"
+    )
+    print(f"  Vault: {counts['notes']} notes, {counts['snippets']} snippets")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point."""
     parser = build_parser()
@@ -1079,5 +1131,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _handle_export(args, storage)
     if args.command == "serve":
         return _handle_serve(args, storage)
+    if args.command == "summary":
+        return _handle_summary(args, storage)
 
     return 1

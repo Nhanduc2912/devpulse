@@ -455,6 +455,27 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 0)
         self.assertIn("devpulse 1.0.0", buf.getvalue())
 
+    def test_summary_cli_command(self) -> None:
+        self._run_cli("task", "add", "Overdue job", "--due", "2020-01-01")
+        self._run_cli("timer", "start", "Morning sprint", "--minutes", "25")
+        self._run_cli("habit", "add", "Daily code")
+        self._run_cli("note", "add", "Quick memo")
+
+        code, out = self._run_cli("summary")
+        self.assertEqual(code, 0)
+        self.assertIn("DevPulse Summary", out)
+        self.assertIn("1 open (1 overdue)", out)
+        self.assertIn("Active timer: Morning sprint (25m)", out)
+        self.assertIn("Vault: 1 notes, 0 snippets", out)
+
+        code, json_out = self._run_cli("summary", "--json")
+        self.assertEqual(code, 0)
+        self.assertIn('"tasks_overdue": 1', json_out)
+
+        code, err_out = self._run_cli("summary", "--date", "bad-date")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", err_out)
+
 
 if __name__ == "__main__":
     unittest.main()
