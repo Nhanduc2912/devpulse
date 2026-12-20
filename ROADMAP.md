@@ -18,3 +18,10 @@
 - [x] Interactive HTML/CSS/JS dashboard for tasks, focus sessions, and streaks
 - [x] Charts for daily/weekly productivity trends
 - [x] Full integration tests, documentation, and v1.0.0 release polish
+
+## Post-1.0: Editing, Filtering & Insights
+- [x] Task reopen CLI, task editing (`task edit`), and overdue task filtering (`--overdue`, `tasks_overdue`)
+- [x] Note and snippet editing across storage, CLI, and `PATCH` REST endpoints, plus snippet language counts
+- [x] Focus session filtering, table display, and deletion (`timer rm`, `DELETE /api/timer/<id>`)
+- [x] Habit uncheck (`habit uncheck`, `POST /api/habits/<id>/uncheck`) and 7-day weekly progress tracking
+- [x] Multi-day `stats trends` CLI/export support and daily `summary` snapshot command
