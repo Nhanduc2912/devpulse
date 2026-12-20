@@ -208,6 +208,25 @@ class ServerApiTests(unittest.TestCase):
         status, stop_none = self._request_json("/api/timer/stop", method="POST", body={})
         self.assertEqual(status, 404)
 
+        status, filtered_timer = self._request_json("/api/timer?status=completed")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(filtered_timer["sessions"]), 2)
+
+        status, bad_timer = self._request_json("/api/timer?status=invalid")
+        self.assertEqual(status, 400)
+
+        logged_id = logged["session"]["id"]
+        status, del_timer = self._request_json(
+            f"/api/timer/{logged_id}", method="DELETE"
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(del_timer["deleted"])
+
+        status, del_missing = self._request_json(
+            f"/api/timer/{logged_id}", method="DELETE"
+        )
+        self.assertEqual(status, 404)
+
         # Habits
         status, habit = self._request_json(
             "/api/habits",

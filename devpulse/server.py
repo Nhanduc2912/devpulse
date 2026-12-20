@@ -288,8 +288,18 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 limit = self._parse_int_param(query, "limit", 20)
                 if limit <= 0:
                     raise ValueError("Query parameter 'limit' must be positive.")
+                status_filter = self._first_param(query, "status")
+                task_id_filter = (
+                    self._parse_int_param(query, "task_id", 0)
+                    if self._first_param(query, "task_id") is not None
+                    else None
+                )
                 active = self.storage.get_active_session()
-                sessions = self.storage.list_sessions(limit=limit)
+                sessions = self.storage.list_sessions(
+                    limit=limit,
+                    status=status_filter,
+                    task_id=task_id_filter,
+                )
                 self._send_json(
                     HTTPStatus.OK,
                     {
@@ -542,6 +552,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
 
         delete_routes = (
             ("tasks", self.storage.delete_task, "Task"),
+            ("timer", self.storage.delete_session, "Focus session"),
             ("habits", self.storage.delete_habit, "Habit"),
             ("notes", self.storage.delete_note, "Note"),
             ("snippets", self.storage.delete_snippet, "Snippet"),

@@ -167,6 +167,19 @@ class CliTaskTests(unittest.TestCase):
         self.assertIn("Docs polish", out)
         self.assertIn("API refactor", out)
 
+        code, out = self._run_cli("timer", "list", "--status", "completed", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Status", out)
+        self.assertIn("Docs polish", out)
+
+        code, out = self._run_cli("timer", "rm", "2")
+        self.assertEqual(code, 0)
+        self.assertIn("Deleted focus session #2", out)
+
+        code, out = self._run_cli("timer", "rm", "999")
+        self.assertEqual(code, 1)
+        self.assertIn("not found", out)
+
     def test_note_cli_workflow(self) -> None:
         code, out = self._run_cli(
             "note",

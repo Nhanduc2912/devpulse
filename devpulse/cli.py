@@ -178,8 +178,28 @@ def build_parser() -> argparse.ArgumentParser:
         default=20,
         help="Maximum sessions to display (default: 20).",
     )
+    timer_list.add_argument(
+        "--status",
+        choices=["running", "completed", "stopped"],
+        default=None,
+        help="Filter sessions by status.",
+    )
+    timer_list.add_argument(
+        "--task-id",
+        type=int,
+        default=None,
+        help="Filter sessions linked to a task ID.",
+    )
+    timer_list.add_argument(
+        "--table",
+        action="store_true",
+        help="Render sessions as an aligned table.",
+    )
 
     timer_sub.add_parser("status", help="Show the currently active focus session.")
+
+    timer_rm = timer_sub.add_parser("rm", help="Delete a focus session.")
+    timer_rm.add_argument("session_id", type=int, help="Numeric session ID.")
 
     note_parser = subparsers.add_parser("note", help="Manage quick notes and journal.")
     note_sub = note_parser.add_subparsers(dest="note_action", required=True)
@@ -541,12 +561,35 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
         return 0
     if args.timer_action == "list":
         try:
-            sessions = storage.list_sessions(limit=args.limit)
+            sessions = storage.list_sessions(
+                limit=args.limit,
+                status=args.status,
+                task_id=args.task_id,
+            )
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
         if not sessions:
             print("No focus sessions found.")
+            return 0
+        if args.table:
+            rows = [
+                [
+                    session.id,
+                    session.status,
+                    session.label,
+                    session.duration_minutes,
+                    f"#{session.task_id}" if session.task_id else "-",
+                ]
+                for session in sessions
+            ]
+            print(
+                render_table(
+                    ["ID", "Status", "Label", "Minutes", "Task"],
+                    rows,
+                    use_color=supports_color(),
+                )
+            )
             return 0
         for session in sessions:
             task_note = f" [task #{session.task_id}]" if session.task_id else ""
@@ -555,6 +598,12 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
                 f"({session.duration_minutes}m){task_note}"
             )
         return 0
+    if args.timer_action == "rm":
+        if storage.delete_session(args.session_id):
+            print(f"Deleted focus session #{args.session_id}.")
+            return 0
+        print(f"Focus session #{args.session_id} not found.")
+        return 1
     return 1
 
 

@@ -52,6 +52,26 @@ class StorageTimerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.start_timer("Linked", task_id=999)
 
+    def test_filter_and_delete_sessions(self) -> None:
+        task = self.storage.add_task("API work")
+        s1 = self.storage.log_session("Code review", duration_minutes=20, task_id=task.id)
+        self.storage.start_timer("Aborted run", duration_minutes=15)
+        s2 = self.storage.stop_timer(completed=False)
+        assert s2 is not None
+
+        completed = self.storage.list_sessions(status="completed")
+        self.assertEqual([s.id for s in completed], [s1.id])
+
+        linked = self.storage.list_sessions(task_id=task.id)
+        self.assertEqual([s.id for s in linked], [s1.id])
+
+        with self.assertRaises(ValueError):
+            self.storage.list_sessions(status="unknown")
+
+        self.assertTrue(self.storage.delete_session(s2.id))
+        self.assertFalse(self.storage.delete_session(s2.id))
+        self.assertEqual([s.id for s in self.storage.list_sessions()], [s1.id])
+
 
 if __name__ == "__main__":
     unittest.main()

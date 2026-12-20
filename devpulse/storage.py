@@ -572,19 +572,41 @@ class Storage:
             task_id=task_id,
         )
 
-    def list_sessions(self, limit: int = 20) -> list[FocusSession]:
-        """Return recent focus sessions ordered newest first."""
+    def list_sessions(
+        self,
+        limit: int = 20,
+        *,
+        status: str | None = None,
+        task_id: int | None = None,
+    ) -> list[FocusSession]:
+        """Return recent focus sessions ordered newest first, optionally filtered."""
         if limit <= 0:
             raise ValueError("Limit must be positive.")
+        if status is not None and status not in {"running", "completed", "stopped"}:
+            raise ValueError(f"Invalid session status: {status}")
+
+        exact_filters: list[tuple[str, object]] = []
+        if status is not None:
+            exact_filters.append(("status = ?", status))
+        if task_id is not None:
+            exact_filters.append(("task_id = ?", task_id))
+
+        query, params = self._build_filtered_query(
+            "SELECT id, label, task_id, duration_minutes, started_at, ended_at, status FROM focus_sessions",
+            "ORDER BY id DESC LIMIT ?",
+            exact_filters=exact_filters,
+        )
         with self._connect() as conn:
-            rows = conn.execute(
-                (
-                    "SELECT id, label, task_id, duration_minutes, started_at, ended_at, status "
-                    "FROM focus_sessions ORDER BY id DESC LIMIT ?"
-                ),
-                (limit,),
-            ).fetchall()
+            rows = conn.execute(query, (*params, limit)).fetchall()
         return [self._row_to_session(row) for row in rows]
+
+    def delete_session(self, session_id: int) -> bool:
+        """Delete a focus session by ID. Returns True if removed."""
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM focus_sessions WHERE id = ?", (session_id,)
+            )
+            return cursor.rowcount > 0
 
     @staticmethod
     def _row_to_note(row: sqlite3.Row) -> Note:
