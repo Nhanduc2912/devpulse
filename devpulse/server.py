@@ -424,6 +424,20 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if path == "/api/tags":
+                entity = self._first_param(query, "entity") or "all"
+                tag_counts = self.storage.count_tags(entity=entity)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "entity": entity,
+                        "tags": [
+                            {"tag": tag, "count": count} for tag, count in tag_counts
+                        ],
+                    },
+                )
+                return
+
             if path == "/api/export":
                 fmt = self._first_param(query, "format") or "json"
                 entity = self._first_param(query, "entity") or "all"

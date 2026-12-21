@@ -346,6 +346,24 @@ class ServerApiTests(unittest.TestCase):
         status, del_snip = self._request_json(f"/api/snippets/{snippet_id}", method="DELETE")
         self.assertEqual(status, 200)
 
+        # Tags aggregation endpoint
+        self.storage.add_task("Tag task", tags="api,cli")
+        self.storage.add_note("Tag note", tags="api,docs")
+        status, all_tags = self._request_json("/api/tags")
+        self.assertEqual(status, 200)
+        self.assertEqual(all_tags["entity"], "all")
+        self.assertEqual(
+            all_tags["tags"],
+            [{"tag": "api", "count": 2}, {"tag": "cli", "count": 1}, {"tag": "docs", "count": 1}],
+        )
+        status, task_tags = self._request_json("/api/tags?entity=tasks")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            task_tags["tags"], [{"tag": "api", "count": 1}, {"tag": "cli", "count": 1}]
+        )
+        status, bad_tags_entity = self._request_json("/api/tags?entity=invalid")
+        self.assertEqual(status, 400)
+
     def test_dashboard_html_and_css_assets(self) -> None:
         with urlopen(f"{self.base_url}/", timeout=5) as resp:
             self.assertEqual(resp.status, 200)

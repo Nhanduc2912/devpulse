@@ -192,6 +192,30 @@ class StorageTaskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.update_task(task.id, priority="urgent")
 
+    def test_count_tags_across_entities(self) -> None:
+        self.storage.add_task("API task", tags="api,backend")
+        self.storage.add_note("Arch note", body="Details", tags="api,arch")
+        self.storage.add_snippet("Helper", language="python", code="pass", tags="python,api")
+
+        self.assertEqual(
+            self.storage.count_tags(),
+            [("api", 3), ("arch", 1), ("backend", 1), ("python", 1)],
+        )
+        self.assertEqual(
+            self.storage.count_tags("tasks"),
+            [("api", 1), ("backend", 1)],
+        )
+        self.assertEqual(
+            self.storage.count_tags("notes"),
+            [("api", 1), ("arch", 1)],
+        )
+        self.assertEqual(
+            self.storage.count_tags("snippets"),
+            [("api", 1), ("python", 1)],
+        )
+        with self.assertRaises(ValueError):
+            self.storage.count_tags("habits")
+
 
 if __name__ == "__main__":
     unittest.main()

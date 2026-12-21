@@ -878,6 +878,28 @@ class Storage:
             ).fetchall()
         return [(row["language"], int(row["cnt"])) for row in rows]
 
+    def count_tags(self, entity: str = "all") -> list[tuple[str, int]]:
+        """Return (tag, count) pairs across tasks, notes, and/or snippets."""
+        entity_tables = {
+            "tasks": ("tasks",),
+            "notes": ("notes",),
+            "snippets": ("snippets",),
+            "all": ("tasks", "notes", "snippets"),
+        }
+        tables = entity_tables.get(entity)
+        if tables is None:
+            raise ValueError(f"Unsupported tag entity: {entity}")
+        counts: dict[str, int] = {}
+        with self._connect() as conn:
+            for table in tables:
+                rows = conn.execute(
+                    f"SELECT tags FROM {table} WHERE tags != ''"
+                ).fetchall()
+                for row in rows:
+                    for tag in self._deserialize_tags(row["tags"]):
+                        counts[tag] = counts.get(tag, 0) + 1
+        return sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+
     @staticmethod
     def _row_to_habit(row: sqlite3.Row) -> Habit:
         return Habit(
