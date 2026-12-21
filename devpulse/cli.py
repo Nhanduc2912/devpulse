@@ -515,6 +515,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _format_tags(tags: tuple[str, ...]) -> str:
+    return f" [{', '.join(tags)}]" if tags else ""
+
+
 def _format_task_meta(tags: tuple[str, ...], due_date: str | None) -> str:
     parts: list[str] = []
     if tags:
@@ -522,6 +526,28 @@ def _format_task_meta(tags: tuple[str, ...], due_date: str | None) -> str:
     if due_date:
         parts.append(f"(due: {due_date})")
     return (" " + " ".join(parts)) if parts else ""
+
+
+def _print_table(headers: Sequence[str], rows: Sequence[Sequence[object]]) -> None:
+    print(render_table(headers, rows, use_color=supports_color()))
+
+
+def _print_count_list(
+    counts: Sequence[tuple[str, int]],
+    headers: tuple[str, str],
+    *,
+    use_table: bool,
+    empty_message: str,
+) -> int:
+    if not counts:
+        print(empty_message)
+        return 0
+    if use_table:
+        _print_table(headers, [[key, count] for key, count in counts])
+        return 0
+    for key, count in counts:
+        print(f"{key}: {count}")
+    return 0
 
 
 def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
@@ -562,13 +588,7 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
                 ]
                 for task in tasks
             ]
-            print(
-                render_table(
-                    ["ID", "Status", "Priority", "Title", "Tags", "Due"],
-                    rows,
-                    use_color=supports_color(),
-                )
-            )
+            _print_table(["ID", "Status", "Priority", "Title", "Tags", "Due"], rows)
             return 0
         for task in tasks:
             mark = "x" if task.status == "done" else " "
@@ -710,13 +730,7 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
                 ]
                 for session in sessions
             ]
-            print(
-                render_table(
-                    ["ID", "Status", "Label", "Minutes", "Task"],
-                    rows,
-                    use_color=supports_color(),
-                )
-            )
+            _print_table(["ID", "Status", "Label", "Minutes", "Task"], rows)
             return 0
         for session in sessions:
             task_note = f" [task #{session.task_id}]" if session.task_id else ""
@@ -740,17 +754,10 @@ def _print_notes(notes: list[object], *, table: bool = False) -> None:
             [note.id, note.title, ", ".join(note.tags) or "-", note.created_at]
             for note in notes
         ]
-        print(
-            render_table(
-                ["ID", "Title", "Tags", "Created"],
-                rows,
-                use_color=supports_color(),
-            )
-        )
+        _print_table(["ID", "Title", "Tags", "Created"], rows)
         return
     for note in notes:
-        tag_str = f" [{', '.join(note.tags)}]" if note.tags else ""
-        print(f"#{note.id} {note.title}{tag_str} ({note.created_at})")
+        print(f"#{note.id} {note.title}{_format_tags(note.tags)} ({note.created_at})")
 
 
 def _handle_note(args: argparse.Namespace, storage: Storage) -> int:
@@ -760,8 +767,7 @@ def _handle_note(args: argparse.Namespace, storage: Storage) -> int:
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
-        tag_str = f" [{', '.join(note.tags)}]" if note.tags else ""
-        print(f"[{note.id}] Saved note: {note.title}{tag_str}")
+        print(f"[{note.id}] Saved note: {note.title}{_format_tags(note.tags)}")
         return 0
     if args.note_action == "list":
         notes = storage.list_notes(tag=args.tag)
@@ -804,8 +810,7 @@ def _handle_note(args: argparse.Namespace, storage: Storage) -> int:
         if note is None:
             print(f"Note #{args.note_id} not found.")
             return 1
-        tag_str = f" [{', '.join(note.tags)}]" if note.tags else ""
-        print(f"[{note.id}] Updated note: {note.title}{tag_str}")
+        print(f"[{note.id}] Updated note: {note.title}{_format_tags(note.tags)}")
         return 0
     if args.note_action == "rm":
         if storage.delete_note(args.note_id):
@@ -828,8 +833,10 @@ def _handle_snippet(args: argparse.Namespace, storage: Storage) -> int:
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
-        tag_str = f" [{', '.join(snippet.tags)}]" if snippet.tags else ""
-        print(f"[{snippet.id}] Saved snippet ({snippet.language}): {snippet.title}{tag_str}")
+        print(
+            f"[{snippet.id}] Saved snippet ({snippet.language}): "
+            f"{snippet.title}{_format_tags(snippet.tags)}"
+        )
         return 0
     if args.snippet_action == "list":
         snippets = storage.list_snippets(
@@ -845,17 +852,13 @@ def _handle_snippet(args: argparse.Namespace, storage: Storage) -> int:
                 [snippet.id, snippet.language, snippet.title, ", ".join(snippet.tags) or "-"]
                 for snippet in snippets
             ]
-            print(
-                render_table(
-                    ["ID", "Language", "Title", "Tags"],
-                    rows,
-                    use_color=supports_color(),
-                )
-            )
+            _print_table(["ID", "Language", "Title", "Tags"], rows)
             return 0
         for snippet in snippets:
-            tag_str = f" [{', '.join(snippet.tags)}]" if snippet.tags else ""
-            print(f"#{snippet.id} ({snippet.language}) {snippet.title}{tag_str}")
+            print(
+                f"#{snippet.id} ({snippet.language}) {snippet.title}"
+                f"{_format_tags(snippet.tags)}"
+            )
         return 0
     if args.snippet_action == "get":
         snippet = storage.get_snippet(args.snippet_id)
@@ -888,28 +891,18 @@ def _handle_snippet(args: argparse.Namespace, storage: Storage) -> int:
         if snippet is None:
             print(f"Snippet #{args.snippet_id} not found.")
             return 1
-        tag_str = f" [{', '.join(snippet.tags)}]" if snippet.tags else ""
         print(
-            f"[{snippet.id}] Updated snippet ({snippet.language}): {snippet.title}{tag_str}"
+            f"[{snippet.id}] Updated snippet ({snippet.language}): "
+            f"{snippet.title}{_format_tags(snippet.tags)}"
         )
         return 0
     if args.snippet_action == "langs":
-        counts = storage.count_snippets_by_language()
-        if not counts:
-            print("No snippets found.")
-            return 0
-        if args.table:
-            print(
-                render_table(
-                    ["Language", "Count"],
-                    [[lang, count] for lang, count in counts],
-                    use_color=supports_color(),
-                )
-            )
-            return 0
-        for lang, count in counts:
-            print(f"{lang}: {count}")
-        return 0
+        return _print_count_list(
+            storage.count_snippets_by_language(),
+            ("Language", "Count"),
+            use_table=args.table,
+            empty_message="No snippets found.",
+        )
     if args.snippet_action == "rm":
         if storage.delete_snippet(args.snippet_id):
             print(f"Deleted snippet #{args.snippet_id}.")
@@ -940,13 +933,7 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
                 [habit.id, habit.name, f"{habit.target_per_week}/week"]
                 for habit in habits
             ]
-            print(
-                render_table(
-                    ["ID", "Habit", "Target"],
-                    rows,
-                    use_color=supports_color(),
-                )
-            )
+            _print_table(["ID", "Habit", "Target"], rows)
             return 0
         for habit in habits:
             print(f"#{habit.id} {habit.name} (target: {habit.target_per_week}/week)")
@@ -998,12 +985,8 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
                 ]
                 for item in streaks
             ]
-            print(
-                render_table(
-                    ["ID", "Habit", "Current", "Longest", "Week", "Total", "Today"],
-                    rows,
-                    use_color=supports_color(),
-                )
+            _print_table(
+                ["ID", "Habit", "Current", "Longest", "Week", "Total", "Today"], rows
             )
             return 0
         for item in streaks:
@@ -1057,13 +1040,15 @@ def _print_stats_days_table(days: Sequence[object]) -> None:
         for day in days
     ]
     print()
-    print(
-        render_table(
-            ["Date", "Tasks Done", "Focus (m)", "Notes", "Snippets", "Habits"],
-            rows,
-            use_color=supports_color(),
-        )
-    )
+    _print_table(["Date", "Tasks Done", "Focus (m)", "Notes", "Snippets", "Habits"], rows)
+
+
+def _print_stats_overview(header: str, stats: object, habit_line: str) -> None:
+    print(header)
+    print(f"  Tasks: {stats.tasks_completed} completed / {stats.tasks_created} created")
+    print(f"  Focus: {stats.focus_sessions} sessions ({stats.focus_minutes}m)")
+    print(f"  Notes: {stats.notes_created} | Snippets: {stats.snippets_created}")
+    print(f"  {habit_line}")
 
 
 def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
@@ -1073,11 +1058,11 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
-        print(f"Daily Stats ({stats.date})")
-        print(f"  Tasks: {stats.tasks_completed} completed / {stats.tasks_created} created")
-        print(f"  Focus: {stats.focus_sessions} sessions ({stats.focus_minutes}m)")
-        print(f"  Notes: {stats.notes_created} | Snippets: {stats.snippets_created}")
-        print(f"  Habit check-ins: {stats.habit_checkins}")
+        _print_stats_overview(
+            f"Daily Stats ({stats.date})",
+            stats,
+            f"Habit check-ins: {stats.habit_checkins}",
+        )
         return 0
     if args.stats_action == "weekly":
         try:
@@ -1085,12 +1070,10 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
-        print(f"Weekly Stats ({stats.start_date} to {stats.end_date})")
-        print(f"  Tasks: {stats.tasks_completed} completed / {stats.tasks_created} created")
-        print(f"  Focus: {stats.focus_sessions} sessions ({stats.focus_minutes}m)")
-        print(f"  Notes: {stats.notes_created} | Snippets: {stats.snippets_created}")
-        print(
-            f"  Habits: {stats.habit_checkins} check-ins across {stats.active_habits} tracked"
+        _print_stats_overview(
+            f"Weekly Stats ({stats.start_date} to {stats.end_date})",
+            stats,
+            f"Habits: {stats.habit_checkins} check-ins across {stats.active_habits} tracked",
         )
         if args.breakdown:
             _print_stats_days_table(stats.days)
@@ -1103,15 +1086,11 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
-        print(
-            f"Trend Stats ({trends.window_days}d: {trends.start_date} to {trends.end_date})"
+        _print_stats_overview(
+            f"Trend Stats ({trends.window_days}d: {trends.start_date} to {trends.end_date})",
+            trends,
+            f"Habit check-ins: {trends.habit_checkins}",
         )
-        print(
-            f"  Tasks: {trends.tasks_completed} completed / {trends.tasks_created} created"
-        )
-        print(f"  Focus: {trends.focus_sessions} sessions ({trends.focus_minutes}m)")
-        print(f"  Notes: {trends.notes_created} | Snippets: {trends.snippets_created}")
-        print(f"  Habit check-ins: {trends.habit_checkins}")
         if args.table:
             _print_stats_days_table(trends.days)
         return 0
@@ -1222,22 +1201,12 @@ def _handle_summary(args: argparse.Namespace, storage: Storage) -> int:
 
 
 def _handle_tags(args: argparse.Namespace, storage: Storage) -> int:
-    counts = storage.count_tags(entity=args.entity)
-    if not counts:
-        print("No tags found.")
-        return 0
-    if args.table:
-        print(
-            render_table(
-                ["Tag", "Count"],
-                [[tag, count] for tag, count in counts],
-                use_color=supports_color(),
-            )
-        )
-        return 0
-    for tag, count in counts:
-        print(f"{tag}: {count}")
-    return 0
+    return _print_count_list(
+        storage.count_tags(entity=args.entity),
+        ("Tag", "Count"),
+        use_table=args.table,
+        empty_message="No tags found.",
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1250,25 +1219,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     config = Config.from_env()
     storage = Storage(config.db_path)
 
-    if args.command == "task":
-        return _handle_task(args, storage)
-    if args.command == "timer":
-        return _handle_timer(args, storage)
-    if args.command == "note":
-        return _handle_note(args, storage)
-    if args.command == "snippet":
-        return _handle_snippet(args, storage)
-    if args.command == "habit":
-        return _handle_habit(args, storage)
-    if args.command == "stats":
-        return _handle_stats(args, storage)
-    if args.command == "export":
-        return _handle_export(args, storage)
-    if args.command == "serve":
-        return _handle_serve(args, storage)
-    if args.command == "summary":
-        return _handle_summary(args, storage)
-    if args.command == "tags":
-        return _handle_tags(args, storage)
-
-    return 1
+    handlers = {
+        "task": _handle_task,
+        "timer": _handle_timer,
+        "note": _handle_note,
+        "snippet": _handle_snippet,
+        "habit": _handle_habit,
+        "stats": _handle_stats,
+        "export": _handle_export,
+        "serve": _handle_serve,
+        "summary": _handle_summary,
+        "tags": _handle_tags,
+    }
+    handler = handlers.get(args.command)
+    return handler(args, storage) if handler is not None else 1
