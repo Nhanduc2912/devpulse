@@ -10,6 +10,7 @@ from pathlib import Path
 from devpulse.analytics import (
     build_dashboard_summary,
     compute_daily_stats,
+    compute_focus_by_task,
     compute_trend_stats,
     compute_weekly_stats,
 )
@@ -124,6 +125,7 @@ class AnalyticsTests(unittest.TestCase):
         self.assertEqual(summary["counts"]["tasks_open"], 1)
         self.assertEqual(summary["counts"]["tasks_done"], 1)
         self.assertEqual(summary["counts"]["tasks_overdue"], 0)
+        self.assertEqual(summary["counts"]["task_completion_rate"], 50.0)
         self.assertEqual(summary["counts"]["habits"], 1)
         self.assertEqual(summary["top_streak"], 1)
         self.assertIsNone(summary["active_session"])
@@ -133,6 +135,24 @@ class AnalyticsTests(unittest.TestCase):
             self.storage, target_date="2026-12-18"
         )
         self.assertEqual(summary_with_overdue["counts"]["tasks_overdue"], 1)
+
+    def test_compute_focus_by_task(self) -> None:
+        self._seed_dated_records()
+        all_focus = compute_focus_by_task(self.storage)
+        self.assertEqual(len(all_focus), 2)
+        self.assertEqual(all_focus[0].title, "Ship analytics")
+        self.assertEqual(all_focus[0].minutes, 45)
+        self.assertEqual(all_focus[0].sessions, 1)
+        self.assertIsNone(all_focus[1].task_id)
+        self.assertEqual(all_focus[1].title, "Unlinked focus")
+        self.assertEqual(all_focus[1].minutes, 30)
+
+        recent = compute_focus_by_task(self.storage, days=2, end_date="2026-12-18")
+        self.assertEqual(len(recent), 1)
+        self.assertEqual(recent[0].to_dict()["minutes"], 45)
+
+        with self.assertRaises(ValueError):
+            compute_focus_by_task(self.storage, days=0)
 
 
 if __name__ == "__main__":

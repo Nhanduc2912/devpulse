@@ -69,6 +69,20 @@ class TrendStats:
         return _series_to_dict(self)
 
 
+@dataclass(frozen=True)
+class TaskFocusSummary:
+    """Aggregated completed focus time grouped by linked task."""
+
+    task_id: int | None
+    title: str
+    sessions: int
+    minutes: int
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize task focus summary to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
 def _series_to_dict(stats: WeeklyStats | TrendStats) -> dict[str, Any]:
     payload = asdict(stats)
     payload["days"] = [day.to_dict() for day in stats.days]
@@ -200,6 +214,50 @@ def compute_trend_stats(
     )
 
 
+def compute_focus_by_task(
+    storage: Storage,
+    days: int | None = None,
+    end_date: str | None = None,
+) -> list[TaskFocusSummary]:
+    """Aggregate completed focus sessions and minutes grouped by linked task."""
+    start_str: str | None = None
+    end_str: str | None = None
+    if days is not None:
+        if days < 1 or days > 365:
+            raise ValueError("Focus window days must be between 1 and 365.")
+        end = _resolve_date(end_date)
+        start = end - timedelta(days=days - 1)
+        start_str = start.isoformat()
+        end_str = end.isoformat()
+
+    tasks_by_id = {task.id: task.title for task in storage.list_tasks()}
+    grouped: dict[int | None, list[int]] = {}
+    for session in storage.list_sessions(limit=100_000, status="completed"):
+        if start_str is not None and end_str is not None:
+            session_day = _date_part(session.ended_at or session.started_at)
+            if session_day is None or session_day < start_str or session_day > end_str:
+                continue
+        bucket = grouped.setdefault(session.task_id, [0, 0])
+        bucket[0] += 1
+        bucket[1] += session.duration_minutes
+
+    summaries = [
+        TaskFocusSummary(
+            task_id=task_id,
+            title=(
+                tasks_by_id.get(task_id, f"Task #{task_id}")
+                if task_id is not None
+                else "Unlinked focus"
+            ),
+            sessions=counts[0],
+            minutes=counts[1],
+        )
+        for task_id, counts in grouped.items()
+    ]
+    summaries.sort(key=lambda item: (-item.minutes, -item.sessions, item.title.lower()))
+    return summaries
+
+
 def build_dashboard_summary(
     storage: Storage, target_date: str | None = None
 ) -> dict[str, Any]:
@@ -217,6 +275,7 @@ def build_dashboard_summary(
         and task.due_date is not None
         and task.due_date < resolved_day
     )
+    completion_rate = round((done_tasks / len(tasks)) * 100, 1) if tasks else 0.0
     active_session = storage.get_active_session()
     streaks = storage.list_habit_streaks(as_of=resolved_day)
 
@@ -229,6 +288,7 @@ def build_dashboard_summary(
             "tasks_open": open_tasks,
             "tasks_done": done_tasks,
             "tasks_overdue": overdue_tasks,
+            "task_completion_rate": completion_rate,
             "notes": len(storage.list_notes()),
             "snippets": len(storage.list_snippets()),
             "habits": len(streaks),
