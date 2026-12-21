@@ -26,6 +26,7 @@ class CompletionTests(unittest.TestCase):
         ):
             self.assertIn(cmd, subcommands)
         self.assertIn("streak", subcommands["habit"])
+        self.assertIn("edit", subcommands["habit"])
         self.assertIn("trends", subcommands["stats"])
         self.assertIn("weekly", subcommands["stats"])
         self.assertIn("--format", options["export"])

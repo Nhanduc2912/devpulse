@@ -341,6 +341,18 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("No check-in found for habit #1 on 2026-12-18", out)
 
+        code, out = self._run_cli("habit", "edit", "1", "--name", "Code daily", "--target", "5")
+        self.assertEqual(code, 0)
+        self.assertIn("[1] Updated habit: Code daily (target: 5/week)", out)
+
+        code, out = self._run_cli("habit", "edit", "1")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", out)
+
+        code, out = self._run_cli("habit", "edit", "999", "--name", "Ghost")
+        self.assertEqual(code, 1)
+        self.assertIn("not found", out)
+
         code, out = self._run_cli("habit", "rm", "1")
         self.assertEqual(code, 0)
         self.assertIn("Deleted habit #1.", out)

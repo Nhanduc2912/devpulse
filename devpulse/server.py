@@ -204,6 +204,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         data: dict[str, Any],
         str_fields: tuple[str, ...],
         *,
+        int_fields: tuple[str, ...] = (),
         allow_tags: bool = True,
         allow_nullable_due: bool = False,
     ) -> dict[str, Any]:
@@ -211,6 +212,12 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         for field in str_fields:
             if field in data:
                 updates[field] = DevPulseRequestHandler._require_str(data, field)
+        for field in int_fields:
+            if field in data:
+                val = data[field]
+                if isinstance(val, bool) or not isinstance(val, int):
+                    raise ValueError(f"Field '{field}' must be an integer.")
+                updates[field] = val
         if allow_tags and "tags" in data:
             updates["tags"] = DevPulseRequestHandler._validate_tags(data["tags"])
         if allow_nullable_due and "due_date" in data:
@@ -581,19 +588,58 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         path = parsed.path
 
         patch_routes = (
-            ("tasks", "task", "Task", self.storage.update_task, ("title", "priority"), True),
-            ("notes", "note", "Note", self.storage.update_note, ("title", "body"), False),
+            (
+                "tasks",
+                "task",
+                "Task",
+                self.storage.update_task,
+                ("title", "priority"),
+                (),
+                True,
+                True,
+            ),
+            (
+                "notes",
+                "note",
+                "Note",
+                self.storage.update_note,
+                ("title", "body"),
+                (),
+                True,
+                False,
+            ),
             (
                 "snippets",
                 "snippet",
                 "Snippet",
                 self.storage.update_snippet,
                 ("title", "language", "code"),
+                (),
+                True,
+                False,
+            ),
+            (
+                "habits",
+                "habit",
+                "Habit",
+                self.storage.update_habit,
+                ("name",),
+                ("target_per_week",),
+                False,
                 False,
             ),
         )
         try:
-            for resource, key, label, updater, str_fields, allow_due in patch_routes:
+            for (
+                resource,
+                key,
+                label,
+                updater,
+                str_fields,
+                int_fields,
+                allow_tags,
+                allow_due,
+            ) in patch_routes:
                 match = self._parse_resource_path(path, resource)
                 if match is not None and match[1] is None:
                     item_id = match[0]
@@ -601,7 +647,8 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     updates = self._extract_patch_updates(
                         data,
                         str_fields,
-                        allow_tags=True,
+                        int_fields=int_fields,
+                        allow_tags=allow_tags,
                         allow_nullable_due=allow_due,
                     )
                     updated = updater(item_id, **updates)

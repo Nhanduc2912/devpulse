@@ -261,6 +261,22 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(unchecked["current_streak"], 0)
         self.assertEqual(unchecked["weekly_checkins"], 0)
 
+        status, patched_habit = self._request_json(
+            f"/api/habits/{habit_id}",
+            method="PATCH",
+            body={"name": "Read tech docs", "target_per_week": 6},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(patched_habit["habit"]["name"], "Read tech docs")
+        self.assertEqual(patched_habit["habit"]["target_per_week"], 6)
+
+        status, bad_habit_patch = self._request_json(
+            f"/api/habits/{habit_id}",
+            method="PATCH",
+            body={"target_per_week": "five"},
+        )
+        self.assertEqual(status, 400)
+
         status, del_habit = self._request_json(f"/api/habits/{habit_id}", method="DELETE")
         self.assertEqual(status, 200)
         self.assertTrue(del_habit["deleted"])

@@ -303,6 +303,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional check-in date in YYYY-MM-DD format.",
     )
 
+    habit_edit = habit_sub.add_parser("edit", help="Edit a tracked habit.")
+    habit_edit.add_argument("habit_id", type=int, help="Numeric habit ID.")
+    habit_edit.add_argument("--name", default=None, help="New habit name.")
+    habit_edit.add_argument(
+        "--target",
+        type=int,
+        default=None,
+        help="New target check-ins per week (1-7).",
+    )
+
     habit_streak = habit_sub.add_parser("streak", help="Show habit streaks.")
     habit_streak.add_argument(
         "habit_id",
@@ -918,6 +928,26 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
                 f"total {item.total_checkins} (today: {today_flag}) "
                 f"[week: {item.weekly_checkins}/{item.habit.target_per_week}]"
             )
+        return 0
+    if args.habit_action == "edit":
+        if args.name is None and args.target is None:
+            print("Error: Specify at least one field to update.")
+            return 1
+        try:
+            habit = storage.update_habit(
+                args.habit_id,
+                name=args.name if args.name is not None else _UNSET,
+                target_per_week=args.target if args.target is not None else _UNSET,
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        if habit is None:
+            print(f"Habit #{args.habit_id} not found.")
+            return 1
+        print(
+            f"[{habit.id}] Updated habit: {habit.name} (target: {habit.target_per_week}/week)"
+        )
         return 0
     if args.habit_action == "rm":
         if storage.delete_habit(args.habit_id):
