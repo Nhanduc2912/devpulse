@@ -250,6 +250,96 @@ class DevPulseIntegrationTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Trend Stats (7d:", trends_out)
 
+    def test_tags_habit_edit_task_show_and_focus_breakdown_round_trip(self) -> None:
+        self.assertEqual(
+            self._run(
+                "task",
+                "add",
+                "Refactor parser",
+                "--priority",
+                "high",
+                "--tags",
+                "cli,core",
+            )[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("task", "add", "Ship release", "--tags", "release")[0],
+            0,
+        )
+        self.assertEqual(self._run("task", "done", "1")[0], 0)
+        self.assertEqual(
+            self._run("timer", "log", "Parser sprint", "--minutes", "40", "--task-id", "1")[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("note", "add", "Parser notes", "--tags", "cli,docs")[0],
+            0,
+        )
+        self.assertEqual(self._run("habit", "add", "Code daily", "--target", "5")[0], 0)
+        self.assertEqual(
+            self._run("habit", "edit", "1", "--name", "Deep code daily", "--target", "6")[0],
+            0,
+        )
+
+        code, task_show_out = self._run("task", "show", "1")
+        self.assertEqual(code, 0)
+        self.assertIn("# Task #1: Refactor parser", task_show_out)
+        self.assertIn("Focus: 1 completed sessions (40m)", task_show_out)
+
+        code, tags_out = self._run("tags", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("cli", tags_out)
+        self.assertIn("2", tags_out)
+
+        code, focus_out = self._run("stats", "focus", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Refactor parser", focus_out)
+        self.assertIn("40", focus_out)
+
+        storage = Storage(Config.from_env().db_path)
+        server = create_server(storage, host="127.0.0.1", port=0, quiet=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with urlopen(f"{base}/api/timer/1", timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(
+                    json.loads(resp.read().decode("utf-8"))["session"]["duration_minutes"],
+                    40,
+                )
+
+            with urlopen(f"{base}/api/tags", timeout=5) as resp:
+                tags_payload = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(tags_payload["tags"][0], {"tag": "cli", "count": 2})
+
+            with urlopen(f"{base}/api/stats/focus-by-task", timeout=5) as resp:
+                focus_payload = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(focus_payload["items"][0]["task_id"], 1)
+                self.assertEqual(focus_payload["items"][0]["minutes"], 40)
+
+            patch_habit = Request(
+                f"{base}/api/habits/1",
+                data=json.dumps({"target_per_week": 7}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="PATCH",
+            )
+            with urlopen(patch_habit, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(
+                    json.loads(resp.read().decode("utf-8"))["habit"]["target_per_week"],
+                    7,
+                )
+
+            with urlopen(f"{base}/api/summary", timeout=5) as resp:
+                summary = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(summary["counts"]["task_completion_rate"], 50.0)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
 
 if __name__ == "__main__":
     unittest.main()
