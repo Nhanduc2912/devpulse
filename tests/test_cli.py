@@ -197,6 +197,10 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("#1 Daily log", out)
 
+        code, out = self._run_cli("note", "list", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("ID | Title", out)
+
         code, out = self._run_cli("note", "search", "persistence")
         self.assertEqual(code, 0)
         self.assertIn("Daily log", out)
@@ -251,13 +255,17 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("#1 (python) Read JSON", out)
 
+        code, out = self._run_cli("snippet", "list", "--lang", "python", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("ID | Language | Title", out)
+
         code, out = self._run_cli("snippet", "get", "1")
         self.assertEqual(code, 0)
         self.assertIn("json.loads(text)", out)
 
-        code, out = self._run_cli("snippet", "langs")
+        code, out = self._run_cli("snippet", "langs", "--table")
         self.assertEqual(code, 0)
-        self.assertIn("python: 1", out)
+        self.assertIn("Language | Count", out)
 
         code, out = self._run_cli(
             "snippet",
@@ -308,6 +316,10 @@ class CliTaskTests(unittest.TestCase):
         code, out = self._run_cli("habit", "list")
         self.assertEqual(code, 0)
         self.assertIn("#1 Daily coding (target: 6/week)", out)
+
+        code, out = self._run_cli("habit", "list", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("ID | Habit", out)
 
         code, out = self._run_cli("habit", "check", "1", "--date", "2026-12-17")
         self.assertEqual(code, 0)
@@ -487,6 +499,36 @@ class CliTaskTests(unittest.TestCase):
         code, err_out = self._run_cli("summary", "--date", "bad-date")
         self.assertEqual(code, 1)
         self.assertIn("Error:", err_out)
+
+    def test_tags_cli_command(self) -> None:
+        code, empty_out = self._run_cli("tags")
+        self.assertEqual(code, 0)
+        self.assertIn("No tags found.", empty_out)
+
+        self._run_cli("task", "add", "API task", "--tags", "api,backend")
+        self._run_cli("note", "add", "API note", "--tags", "api,docs")
+        self._run_cli(
+            "snippet",
+            "add",
+            "API snip",
+            "--lang",
+            "python",
+            "--code",
+            "pass",
+            "--tags",
+            "api,python",
+        )
+
+        code, out = self._run_cli("tags")
+        self.assertEqual(code, 0)
+        self.assertIn("api: 3", out)
+        self.assertIn("backend: 1", out)
+
+        code, table_out = self._run_cli("tags", "--entity", "notes", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Tag", table_out)
+        self.assertIn("docs", table_out)
+        self.assertNotIn("backend", table_out)
 
 
 if __name__ == "__main__":

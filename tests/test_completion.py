@@ -23,6 +23,7 @@ class CompletionTests(unittest.TestCase):
             "completion",
             "serve",
             "summary",
+            "tags",
         ):
             self.assertIn(cmd, subcommands)
         self.assertIn("streak", subcommands["habit"])
@@ -34,6 +35,8 @@ class CompletionTests(unittest.TestCase):
         self.assertIn("--host", options["serve"])
         self.assertIn("--date", options["summary"])
         self.assertIn("--json", options["summary"])
+        self.assertIn("--entity", options["tags"])
+        self.assertIn("--table", options["tags"])
 
     def test_generate_completion_for_supported_shells(self) -> None:
         parser = build_parser()

@@ -217,10 +217,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     note_list = note_sub.add_parser("list", help="List notes.")
     note_list.add_argument("--tag", default=None, help="Filter notes by tag.")
+    note_list.add_argument(
+        "--table",
+        action="store_true",
+        help="Render notes as an aligned table.",
+    )
 
     note_search = note_sub.add_parser("search", help="Search notes.")
     note_search.add_argument("query", help="Search query for note title, body, or tags.")
     note_search.add_argument("--tag", default=None, help="Optional tag filter.")
+    note_search.add_argument(
+        "--table",
+        action="store_true",
+        help="Render matching notes as an aligned table.",
+    )
 
     note_show = note_sub.add_parser("show", help="Show full note details.")
     note_show.add_argument("note_id", type=int, help="Numeric note ID.")
@@ -251,6 +261,11 @@ def build_parser() -> argparse.ArgumentParser:
     snippet_list.add_argument("--lang", default=None, help="Filter by language.")
     snippet_list.add_argument("--tag", default=None, help="Filter by tag.")
     snippet_list.add_argument("--search", default=None, help="Search title, code, or tags.")
+    snippet_list.add_argument(
+        "--table",
+        action="store_true",
+        help="Render snippets as an aligned table.",
+    )
 
     snippet_get = snippet_sub.add_parser("get", help="Print a saved snippet.")
     snippet_get.add_argument("snippet_id", type=int, help="Numeric snippet ID.")
@@ -266,7 +281,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Replacement comma-separated tags (use empty string to clear).",
     )
 
-    snippet_sub.add_parser("langs", help="Show snippet counts by language.")
+    snippet_langs = snippet_sub.add_parser("langs", help="Show snippet counts by language.")
+    snippet_langs.add_argument(
+        "--table",
+        action="store_true",
+        help="Render language counts as an aligned table.",
+    )
 
     snippet_rm = snippet_sub.add_parser("rm", help="Delete a snippet.")
     snippet_rm.add_argument("snippet_id", type=int, help="Numeric snippet ID.")
@@ -283,7 +303,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Target check-ins per week (1-7, default: 7).",
     )
 
-    habit_sub.add_parser("list", help="List tracked habits.")
+    habit_list = habit_sub.add_parser("list", help="List tracked habits.")
+    habit_list.add_argument(
+        "--table",
+        action="store_true",
+        help="Render habits as an aligned table.",
+    )
 
     habit_check = habit_sub.add_parser("check", help="Check in a habit for today or a date.")
     habit_check.add_argument("habit_id", type=int, help="Numeric habit ID.")
@@ -472,6 +497,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--json",
         action="store_true",
         help="Print summary payload as JSON.",
+    )
+
+    tags_parser = subparsers.add_parser("tags", help="Show tag usage counts.")
+    tags_parser.add_argument(
+        "--entity",
+        choices=["all", "tasks", "notes", "snippets"],
+        default="all",
+        help="Entity scope for tag counts (default: all).",
+    )
+    tags_parser.add_argument(
+        "--table",
+        action="store_true",
+        help="Render tag counts as an aligned table.",
     )
 
     return parser
@@ -696,7 +734,20 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
     return 1
 
 
-def _print_notes(notes: list[object]) -> None:
+def _print_notes(notes: list[object], *, table: bool = False) -> None:
+    if table:
+        rows = [
+            [note.id, note.title, ", ".join(note.tags) or "-", note.created_at]
+            for note in notes
+        ]
+        print(
+            render_table(
+                ["ID", "Title", "Tags", "Created"],
+                rows,
+                use_color=supports_color(),
+            )
+        )
+        return
     for note in notes:
         tag_str = f" [{', '.join(note.tags)}]" if note.tags else ""
         print(f"#{note.id} {note.title}{tag_str} ({note.created_at})")
@@ -717,14 +768,14 @@ def _handle_note(args: argparse.Namespace, storage: Storage) -> int:
         if not notes:
             print("No notes found.")
             return 0
-        _print_notes(notes)
+        _print_notes(notes, table=args.table)
         return 0
     if args.note_action == "search":
         notes = storage.list_notes(tag=args.tag, search=args.query)
         if not notes:
             print("No matching notes found.")
             return 0
-        _print_notes(notes)
+        _print_notes(notes, table=args.table)
         return 0
     if args.note_action == "show":
         note = storage.get_note(args.note_id)
@@ -789,6 +840,19 @@ def _handle_snippet(args: argparse.Namespace, storage: Storage) -> int:
         if not snippets:
             print("No snippets found.")
             return 0
+        if args.table:
+            rows = [
+                [snippet.id, snippet.language, snippet.title, ", ".join(snippet.tags) or "-"]
+                for snippet in snippets
+            ]
+            print(
+                render_table(
+                    ["ID", "Language", "Title", "Tags"],
+                    rows,
+                    use_color=supports_color(),
+                )
+            )
+            return 0
         for snippet in snippets:
             tag_str = f" [{', '.join(snippet.tags)}]" if snippet.tags else ""
             print(f"#{snippet.id} ({snippet.language}) {snippet.title}{tag_str}")
@@ -834,6 +898,15 @@ def _handle_snippet(args: argparse.Namespace, storage: Storage) -> int:
         if not counts:
             print("No snippets found.")
             return 0
+        if args.table:
+            print(
+                render_table(
+                    ["Language", "Count"],
+                    [[lang, count] for lang, count in counts],
+                    use_color=supports_color(),
+                )
+            )
+            return 0
         for lang, count in counts:
             print(f"{lang}: {count}")
         return 0
@@ -861,6 +934,19 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
         habits = storage.list_habits()
         if not habits:
             print("No habits found.")
+            return 0
+        if args.table:
+            rows = [
+                [habit.id, habit.name, f"{habit.target_per_week}/week"]
+                for habit in habits
+            ]
+            print(
+                render_table(
+                    ["ID", "Habit", "Target"],
+                    rows,
+                    use_color=supports_color(),
+                )
+            )
             return 0
         for habit in habits:
             print(f"#{habit.id} {habit.name} (target: {habit.target_per_week}/week)")
@@ -1135,6 +1221,25 @@ def _handle_summary(args: argparse.Namespace, storage: Storage) -> int:
     return 0
 
 
+def _handle_tags(args: argparse.Namespace, storage: Storage) -> int:
+    counts = storage.count_tags(entity=args.entity)
+    if not counts:
+        print("No tags found.")
+        return 0
+    if args.table:
+        print(
+            render_table(
+                ["Tag", "Count"],
+                [[tag, count] for tag, count in counts],
+                use_color=supports_color(),
+            )
+        )
+        return 0
+    for tag, count in counts:
+        print(f"{tag}: {count}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point."""
     parser = build_parser()
@@ -1163,5 +1268,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _handle_serve(args, storage)
     if args.command == "summary":
         return _handle_summary(args, storage)
+    if args.command == "tags":
+        return _handle_tags(args, storage)
 
     return 1
