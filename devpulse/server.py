@@ -14,6 +14,7 @@ from devpulse import __version__
 from devpulse.analytics import (
     build_dashboard_summary,
     compute_daily_stats,
+    compute_focus_by_task,
     compute_trend_stats,
     compute_weekly_stats,
 )
@@ -312,6 +313,24 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.OK, trends.to_dict())
                 return
 
+            if path == "/api/stats/focus-by-task":
+                days = (
+                    self._parse_int_param(query, "days", 0)
+                    if self._first_param(query, "days") is not None
+                    else None
+                )
+                end_date = self._first_param(query, "end_date") or self._first_param(
+                    query, "date"
+                )
+                items = compute_focus_by_task(
+                    self.storage, days=days, end_date=end_date
+                )
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"items": [item.to_dict() for item in items]},
+                )
+                return
+
             if path == "/api/tasks":
                 tasks = self.storage.list_tasks(
                     status=self._first_param(query, "status"),
@@ -361,6 +380,18 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                         "sessions": [asdict(s) for s in sessions],
                     },
                 )
+                return
+
+            timer_match = self._parse_resource_path(path, "timer")
+            if timer_match is not None and timer_match[1] is None:
+                session = self.storage.get_session(timer_match[0])
+                if session is None:
+                    self._send_error_json(
+                        HTTPStatus.NOT_FOUND,
+                        f"Focus session #{timer_match[0]} not found.",
+                    )
+                    return
+                self._send_json(HTTPStatus.OK, {"session": asdict(session)})
                 return
 
             if path == "/api/habits":

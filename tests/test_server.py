@@ -93,6 +93,15 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("error", bad)
 
+        status, focus_by_task = self._request_json("/api/stats/focus-by-task?days=7")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(focus_by_task["items"]), 1)
+        self.assertEqual(focus_by_task["items"][0]["title"], "API design")
+        self.assertEqual(focus_by_task["items"][0]["minutes"], 30)
+
+        status, bad_focus = self._request_json("/api/stats/focus-by-task?days=0")
+        self.assertEqual(status, 400)
+
     def test_task_crud_and_filtering_endpoints(self) -> None:
         status, created = self._request_json(
             "/api/tasks",
@@ -217,11 +226,18 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(status, 400)
 
         logged_id = logged["session"]["id"]
+        status, single_timer = self._request_json(f"/api/timer/{logged_id}")
+        self.assertEqual(status, 200)
+        self.assertEqual(single_timer["session"]["label"], "Quick review")
+
         status, del_timer = self._request_json(
             f"/api/timer/{logged_id}", method="DELETE"
         )
         self.assertEqual(status, 200)
         self.assertTrue(del_timer["deleted"])
+
+        status, missing_timer = self._request_json(f"/api/timer/{logged_id}")
+        self.assertEqual(status, 404)
 
         status, del_missing = self._request_json(
             f"/api/timer/{logged_id}", method="DELETE"
