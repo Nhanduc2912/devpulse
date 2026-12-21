@@ -410,6 +410,13 @@ class ServerApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 404)
 
+        status, unknown_post = self._request_json(
+            "/api/unknown",
+            method="POST",
+            body={"title": "Nope"},
+        )
+        self.assertEqual(status, 404)
+
         req = Request(
             f"{self.base_url}/api/tasks",
             data=b"[1, 2, 3]",

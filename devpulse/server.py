@@ -103,7 +103,20 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         encoded = json.dumps(payload, indent=2).encode("utf-8")
         self._send_bytes(status, encoded, "application/json; charset=utf-8")
 
+    def _drain_request_body(self) -> None:
+        if getattr(self, "_body_drained", False):
+            return
+        self._body_drained = True
+        raw_length = self.headers.get("Content-Length", "0").strip()
+        try:
+            length = int(raw_length)
+        except ValueError:
+            return
+        if 0 < length <= MAX_REQUEST_BYTES:
+            self.rfile.read(length)
+
     def _send_error_json(self, status: int, message: str) -> None:
+        self._drain_request_body()
         self._send_json(status, {"error": message})
 
     def _read_json_body(self) -> dict[str, Any]:
@@ -113,10 +126,13 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         except ValueError as exc:
             raise ValueError("Invalid Content-Length header.") from exc
         if length < 0 or length > MAX_REQUEST_BYTES:
+            self._body_drained = True
             raise ValueError("Request body exceeds maximum allowed size.")
         if length == 0:
+            self._body_drained = True
             return {}
         raw_body = self.rfile.read(length)
+        self._body_drained = True
         try:
             parsed = json.loads(raw_body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
