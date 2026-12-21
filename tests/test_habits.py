@@ -118,6 +118,28 @@ class StorageHabitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.uncheck_habit(habit.id, on_date="bad-date")
 
+    def test_update_habit_and_validation(self) -> None:
+        h1 = self.storage.add_habit("Daily coding", target_per_week=5)
+        self.storage.add_habit("Write docs", target_per_week=3)
+
+        updated = self.storage.update_habit(
+            h1.id, name="Focused coding", target_per_week=6
+        )
+        self.assertIsNotNone(updated)
+        assert updated is not None
+        self.assertEqual(updated.name, "Focused coding")
+        self.assertEqual(updated.target_per_week, 6)
+
+        self.assertIsNone(self.storage.update_habit(9999, name="Ghost"))
+        with self.assertRaises(ValueError):
+            self.storage.update_habit(h1.id, name="   ")
+        with self.assertRaises(ValueError):
+            self.storage.update_habit(h1.id, target_per_week=0)
+        with self.assertRaises(ValueError):
+            self.storage.update_habit(h1.id, target_per_week=8)
+        with self.assertRaises(ValueError):
+            self.storage.update_habit(h1.id, name="write docs")
+
 
 if __name__ == "__main__":
     unittest.main()

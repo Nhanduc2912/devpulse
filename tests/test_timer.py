@@ -43,6 +43,11 @@ class StorageTimerTests(unittest.TestCase):
         sessions = self.storage.list_sessions(limit=10)
         self.assertEqual([s.id for s in sessions], [s2.id, s1.id])
         self.assertEqual(sessions[0].status, "completed")
+        fetched = self.storage.get_session(s1.id)
+        self.assertIsNotNone(fetched)
+        assert fetched is not None
+        self.assertEqual(fetched.label, "Code review")
+        self.assertIsNone(self.storage.get_session(9999))
 
     def test_invalid_session_inputs_raise(self) -> None:
         with self.assertRaises(ValueError):

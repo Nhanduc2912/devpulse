@@ -480,6 +480,18 @@ class Storage:
             raise ValueError(f"Task #{task_id} not found.")
         return cleaned
 
+    def get_session(self, session_id: int) -> FocusSession | None:
+        """Fetch a single focus session by ID, or None if it does not exist."""
+        with self._connect() as conn:
+            row = conn.execute(
+                (
+                    "SELECT id, label, task_id, duration_minutes, started_at, ended_at, status "
+                    "FROM focus_sessions WHERE id = ?"
+                ),
+                (session_id,),
+            ).fetchone()
+        return self._row_to_session(row) if row is not None else None
+
     def get_active_session(self) -> FocusSession | None:
         """Return the currently running focus session, if any."""
         with self._connect() as conn:
@@ -930,6 +942,50 @@ class Storage:
         with self._connect() as conn:
             cursor = conn.execute("DELETE FROM habits WHERE id = ?", (habit_id,))
             return cursor.rowcount > 0
+
+    def update_habit(
+        self,
+        habit_id: int,
+        *,
+        name: str | Any = _UNSET,
+        target_per_week: int | Any = _UNSET,
+    ) -> Habit | None:
+        """Update name or weekly target on an existing habit."""
+        existing = self.get_habit(habit_id)
+        if existing is None:
+            return None
+
+        if name is _UNSET:
+            new_name = existing.name
+        else:
+            new_name = str(name).strip()
+            if not new_name:
+                raise ValueError("Habit name cannot be empty.")
+
+        if target_per_week is _UNSET:
+            new_target = existing.target_per_week
+        else:
+            if isinstance(target_per_week, bool) or not isinstance(target_per_week, int):
+                raise ValueError("Target per week must be an integer between 1 and 7.")
+            if target_per_week < 1 or target_per_week > 7:
+                raise ValueError("Target per week must be between 1 and 7.")
+            new_target = target_per_week
+
+        try:
+            with self._connect() as conn:
+                conn.execute(
+                    "UPDATE habits SET name = ?, target_per_week = ? WHERE id = ?",
+                    (new_name, new_target, habit_id),
+                )
+        except sqlite3.IntegrityError as exc:
+            raise ValueError(f"Habit '{new_name}' already exists.") from exc
+
+        return Habit(
+            id=existing.id,
+            name=new_name,
+            target_per_week=new_target,
+            created_at=existing.created_at,
+        )
 
     def check_habit(self, habit_id: int, on_date: str | None = None) -> tuple[bool, str]:
         """Record a habit check-in for a date (default: today UTC). Returns (created, date)."""
