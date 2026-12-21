@@ -389,6 +389,7 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn('meta name="color-scheme"', html)
             self.assertIn("/static/styles.css", html)
             self.assertIn("/static/app.js", html)
+            self.assertIn('value="overdue"', html)
 
         with urlopen(f"{self.base_url}/static/styles.css", timeout=5) as resp:
             self.assertEqual(resp.status, 200)
@@ -406,6 +407,8 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn("/api/stats/trends", js)
             self.assertIn("/api/notes", js)
             self.assertIn("/api/snippets", js)
+            self.assertIn("/uncheck", js)
+            self.assertIn("tasks_overdue", js)
 
     def test_export_endpoint_formats(self) -> None:
         self.storage.add_task("Export via HTTP")

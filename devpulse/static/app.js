@@ -79,8 +79,11 @@ function renderSummary(summary) {
   const daily = summary.daily || {};
   const weekly = summary.weekly || {};
 
+  const overdueCount = counts.tasks_overdue ?? 0;
+  const doneCount = counts.tasks_done ?? 0;
+  const rate = counts.task_completion_rate ?? 0;
   $("kpi-tasks-open").textContent = String(counts.tasks_open ?? 0);
-  $("kpi-tasks-done").textContent = `${counts.tasks_done ?? 0} completed`;
+  $("kpi-tasks-done").textContent = `${doneCount} completed (${rate}%) · ${overdueCount} overdue`;
   $("kpi-focus-today").textContent = `${daily.focus_minutes ?? 0}m`;
   $("kpi-focus-week").textContent = `${weekly.focus_minutes ?? 0}m this week`;
   $("kpi-top-streak").textContent = `${summary.top_streak ?? 0}d`;
@@ -211,6 +214,21 @@ function renderTimer(timerData) {
       el("p", "item-meta", `${session.duration_minutes}m · ${session.status}`)
     );
     li.appendChild(main);
+    if (session.status !== "running") {
+      const delBtn = el("button", "btn btn-danger btn-sm", "Delete");
+      delBtn.type = "button";
+      delBtn.setAttribute("aria-label", `Delete focus session ${session.label}`);
+      delBtn.addEventListener("click", async () => {
+        try {
+          await apiRequest(`/api/timer/${session.id}`, { method: "DELETE" });
+          setFeedback(`Deleted session "${session.label}".`);
+          await refreshWorkspace();
+        } catch (err) {
+          setFeedback(err.message, true);
+        }
+      });
+      li.appendChild(delBtn);
+    }
     return li;
   });
   sessionList.replaceChildren(...items);
@@ -230,24 +248,36 @@ function renderHabits(habits) {
     const li = el("li", "item-row");
     const main = el("div", "item-main");
     const streakLabel = `${habit.current_streak}d streak (best ${habit.longest_streak}d · ${habit.total_checkins} total)`;
+    const weekLabel = `${habit.weekly_checkins ?? 0}/${habit.target_per_week} this week`;
     main.append(
       el("p", "item-title", habit.name),
-      el("p", "item-meta", `${streakLabel} · target ${habit.target_per_week}/wk`)
+      el("p", "item-meta", `${streakLabel} · ${weekLabel}`)
     );
 
     const actions = el("div", "button-row");
+    const checkedToday = Boolean(habit.checked_today);
     const checkBtn = el(
       "button",
-      `btn btn-sm ${habit.checked_today ? "btn-secondary" : "btn-primary"}`,
-      habit.checked_today ? "Checked Today" : "Check In"
+      `btn btn-sm ${checkedToday ? "btn-secondary" : "btn-primary"}`,
+      checkedToday ? "Uncheck" : "Check In"
     );
     checkBtn.type = "button";
-    checkBtn.disabled = Boolean(habit.checked_today);
-    checkBtn.setAttribute("aria-label", `Check in habit ${habit.name}`);
+    checkBtn.setAttribute(
+      "aria-label",
+      `${checkedToday ? "Uncheck" : "Check in"} habit ${habit.name}`
+    );
     checkBtn.addEventListener("click", async () => {
       try {
-        await apiRequest(`/api/habits/${habit.id}/check`, { method: "POST", body: {} });
-        setFeedback(`Checked in "${habit.name}".`);
+        const action = checkedToday ? "/uncheck" : "/check";
+        await apiRequest(`/api/habits/${habit.id}${action}`, {
+          method: "POST",
+          body: {},
+        });
+        setFeedback(
+          checkedToday
+            ? `Unchecked "${habit.name}" for today.`
+            : `Checked in "${habit.name}".`
+        );
         await refreshWorkspace();
       } catch (err) {
         setFeedback(err.message, true);
@@ -497,7 +527,11 @@ async function loadTasks() {
   const status = $("task-status-filter").value;
   const search = $("task-search").value.trim();
   const sort = $("task-sort").value;
-  if (status) params.set("status", status);
+  if (status === "overdue") {
+    params.set("overdue", "true");
+  } else if (status) {
+    params.set("status", status);
+  }
   if (search) params.set("search", search);
   if (sort) params.set("sort", sort);
   const query = params.toString();
