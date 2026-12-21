@@ -25,3 +25,6 @@
 - [x] Focus session filtering, table display, and deletion (`timer rm`, `DELETE /api/timer/<id>`)
 - [x] Habit uncheck (`habit uncheck`, `POST /api/habits/<id>/uncheck`) and 7-day weekly progress tracking
 - [x] Multi-day `stats trends` CLI/export support and daily `summary` snapshot command
+- [x] Habit editing (`habit edit`, `PATCH /api/habits/<id>`), single session lookup (`GET /api/timer/<id>`), and server error body draining
+- [x] Cross-entity tag aggregation (`tags`, `GET /api/tags`) and `--table` formatting across notes, snippets, and habits
+- [x] Per-task focus analytics (`stats focus`, `GET /api/stats/focus-by-task`), `task show`, and dashboard overdue/uncheck/delete controls

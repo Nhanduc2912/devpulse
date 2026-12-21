@@ -3,14 +3,14 @@
 A lightweight, modular developer productivity CLI and local dashboard built incrementally in Python.
 
 ## Features
-- **Tasks**: Manage tasks with priorities, tags, due dates, overdue filtering, editing, reopen, search, and sorting (`task add/list/edit/done/reopen/rm`)
+- **Tasks**: Manage tasks with priorities, tags, due dates, overdue filtering, detail inspection, editing, reopen, search, and sorting (`task add/list/show/edit/done/reopen/rm`)
 - **Focus Timer**: Start, stop, inspect, filter, delete, and log Pomodoro focus sessions (`timer start/stop/status/log/list/rm`)
 - **Quick Notes**: Capture, edit, and search tagged notes in your markdown journal (`note add/list/search/show/edit/rm`)
 - **Snippet Vault**: Save, edit, summarize by language, and retrieve reusable code snippets (`snippet add/list/get/edit/langs/rm`)
-- **Habit Tracker**: Track daily coding habits, streaks, and weekly progress (`habit add/list/check/uncheck/streak/rm`)
-- **Analytics & Summary**: View and export daily, weekly, and multi-day trend stats (`stats daily/weekly/trends/export`) or a single-screen snapshot (`summary`)
+- **Habit Tracker**: Track daily coding habits, edits, streaks, and weekly progress (`habit add/list/edit/check/uncheck/streak/rm`)
+- **Analytics, Tags & Summary**: View and export daily, weekly, trend, and per-task focus stats (`stats daily/weekly/trends/focus/export`), cross-entity tag counts (`tags`), or a single-screen snapshot (`summary`)
 - **Export & Completion**: Export backups as JSON, CSV, or Markdown (`export`) and generate shell completions (`completion`)
-- **Local Web Dashboard**: Built-in HTTP server (`serve`) with REST JSON API, interactive tasks/timer/habits/notes/snippets UI, and SVG productivity trend charts
+- **Local Web Dashboard**: Built-in HTTP server (`serve`) with REST JSON API, interactive tasks (with overdue filter), timer, habit check/uncheck, notes/snippets UI, and SVG productivity trend charts
 
 ## Quick Start
 ```bash
@@ -20,6 +20,7 @@ python -m devpulse --help
 python -m devpulse task add "Implement auth" --priority high --tags api,backend --due 2026-12-31
 python -m devpulse task list --sort priority --table
 python -m devpulse task list --overdue
+python -m devpulse task show 1
 python -m devpulse task edit 1 --priority medium --clear-due
 python -m devpulse task done 1
 python -m devpulse task reopen 1
@@ -46,15 +47,18 @@ python -m devpulse snippet get 1
 
 # Habits & streaks
 python -m devpulse habit add "Daily coding" --target 7
+python -m devpulse habit edit 1 --target 6
 python -m devpulse habit check 1
 python -m devpulse habit uncheck 1
 python -m devpulse habit streak --table
 
-# Productivity stats, summary & exports
+# Productivity stats, tags, summary & exports
 python -m devpulse summary
+python -m devpulse tags --table
 python -m devpulse stats daily
 python -m devpulse stats weekly --breakdown
 python -m devpulse stats trends --days 14 --table
+python -m devpulse stats focus --table
 python -m devpulse stats export --period weekly --format md --output weekly.md
 python -m devpulse export --format json --output backup.json
 
@@ -68,11 +72,12 @@ python -m devpulse serve --host 127.0.0.1 --port 8420 --open
 ## REST API Endpoints (Dashboard Server)
 - `GET /` — Interactive HTML/CSS/JS dashboard with SVG trend charts
 - `GET /api/health` — Server health and version metadata
-- `GET /api/summary` — Daily, weekly, task (including `tasks_overdue`), vault, and active timer overview
-- `GET /api/stats/daily`, `GET /api/stats/weekly`, `GET /api/stats/trends?days=14` — Productivity metrics & trend series
+- `GET /api/summary` — Daily, weekly, task (including `tasks_overdue` and `task_completion_rate`), vault, and active timer overview
+- `GET /api/stats/daily`, `GET /api/stats/weekly`, `GET /api/stats/trends?days=14`, `GET /api/stats/focus-by-task` — Productivity metrics, trend series, and per-task focus totals
+- `GET /api/tags` (supports `?entity=all|tasks|notes|snippets`) — Cross-entity tag usage counts
 - `GET /api/tasks` (supports `?status=`, `?tag=`, `?search=`, `?sort=`, `?overdue=true`), `POST /api/tasks`, `PATCH /api/tasks/<id>`, `POST /api/tasks/<id>/done`, `POST /api/tasks/<id>/reopen`, `DELETE /api/tasks/<id>`
-- `GET /api/timer` (supports `?status=`, `?task_id=`, `?limit=`), `POST /api/timer/start`, `POST /api/timer/stop`, `POST /api/timer/log`, `DELETE /api/timer/<id>`
-- `GET /api/habits`, `POST /api/habits`, `POST /api/habits/<id>/check`, `POST /api/habits/<id>/uncheck`, `DELETE /api/habits/<id>`
+- `GET /api/timer` (supports `?status=`, `?task_id=`, `?limit=`), `GET /api/timer/<id>`, `POST /api/timer/start`, `POST /api/timer/stop`, `POST /api/timer/log`, `DELETE /api/timer/<id>`
+- `GET /api/habits`, `POST /api/habits`, `PATCH /api/habits/<id>`, `POST /api/habits/<id>/check`, `POST /api/habits/<id>/uncheck`, `DELETE /api/habits/<id>`
 - `GET /api/notes`, `POST /api/notes`, `PATCH /api/notes/<id>`, `DELETE /api/notes/<id>`
 - `GET /api/snippets`, `GET /api/snippets/languages`, `POST /api/snippets`, `PATCH /api/snippets/<id>`, `DELETE /api/snippets/<id>`
 - `GET /api/export?format=json|csv|md` — Download snapshot backups
