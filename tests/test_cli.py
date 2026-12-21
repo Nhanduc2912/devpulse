@@ -45,6 +45,16 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Completed task #1", out)
 
+        code, out = self._run_cli("task", "show", "1")
+        self.assertEqual(code, 0)
+        self.assertIn("# Task #1: Build CLI", out)
+        self.assertIn("Status: done | Priority: high", out)
+        self.assertIn("Focus: 0 completed sessions (0m)", out)
+
+        code, out = self._run_cli("task", "show", "999")
+        self.assertEqual(code, 1)
+        self.assertIn("not found", out)
+
         code, out = self._run_cli("task", "reopen", "1")
         self.assertEqual(code, 0)
         self.assertIn("Reopened task #1", out)
@@ -407,6 +417,21 @@ class CliTaskTests(unittest.TestCase):
         )
         self.assertEqual(code, 0)
         self.assertIn("# Trend Stats (5 days:", out)
+
+        self._run_cli("timer", "log", "Linked focus", "--minutes", "20", "--task-id", "1")
+        code, out = self._run_cli("stats", "focus")
+        self.assertEqual(code, 0)
+        self.assertIn("#1 Prepare release: 20m (1 sessions)", out)
+        self.assertIn("Unlinked focus: 25m (1 sessions)", out)
+
+        code, out = self._run_cli("stats", "focus", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Task", out)
+        self.assertIn("Minutes", out)
+
+        code, out = self._run_cli("stats", "focus", "--days", "0")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", out)
 
     def test_export_cli_workflow(self) -> None:
         self._run_cli("task", "add", "Exportable task", "--priority", "high")

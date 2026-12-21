@@ -12,6 +12,7 @@ from devpulse import __version__
 from devpulse.analytics import (
     build_dashboard_summary,
     compute_daily_stats,
+    compute_focus_by_task,
     compute_trend_stats,
     compute_weekly_stats,
 )
@@ -99,6 +100,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     done_cmd = task_sub.add_parser("done", help="Mark a task as completed.")
     done_cmd.add_argument("task_id", type=int, help="Numeric task ID.")
+
+    show_cmd = task_sub.add_parser(
+        "show", help="Show full task details and linked focus time."
+    )
+    show_cmd.add_argument("task_id", type=int, help="Numeric task ID.")
 
     reopen_cmd = task_sub.add_parser("reopen", help="Reopen a completed task.")
     reopen_cmd.add_argument("task_id", type=int, help="Numeric task ID.")
@@ -402,6 +408,26 @@ def build_parser() -> argparse.ArgumentParser:
         help="Include per-day breakdown table.",
     )
 
+    stats_focus = stats_sub.add_parser(
+        "focus", help="Show completed focus time grouped by task."
+    )
+    stats_focus.add_argument(
+        "--days",
+        type=int,
+        default=None,
+        help="Optional lookback window in days (1-365).",
+    )
+    stats_focus.add_argument(
+        "--end-date",
+        default=None,
+        help="Window end date in YYYY-MM-DD format (default: today UTC).",
+    )
+    stats_focus.add_argument(
+        "--table",
+        action="store_true",
+        help="Render focus breakdown as an aligned table.",
+    )
+
     stats_export = stats_sub.add_parser("export", help="Export daily, weekly, or trend stats.")
     stats_export.add_argument(
         "--period",
@@ -601,6 +627,28 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
             return 0
         print(f"Task #{args.task_id} not found or already completed.")
         return 1
+    if args.task_action == "show":
+        task = storage.get_task(args.task_id)
+        if task is None:
+            print(f"Task #{args.task_id} not found.")
+            return 1
+        linked = [
+            s
+            for s in storage.list_sessions(limit=100_000, task_id=task.id)
+            if s.status == "completed"
+        ]
+        total_mins = sum(s.duration_minutes for s in linked)
+        print(f"# Task #{task.id}: {task.title}")
+        print(f"Status: {task.status} | Priority: {task.priority}")
+        print(f"Created: {task.created_at}")
+        if task.tags:
+            print(f"Tags: {', '.join(task.tags)}")
+        if task.due_date:
+            print(f"Due: {task.due_date}")
+        if task.completed_at:
+            print(f"Completed: {task.completed_at}")
+        print(f"Focus: {len(linked)} completed sessions ({total_mins}m)")
+        return 0
     if args.task_action == "reopen":
         if storage.reopen_task(args.task_id):
             print(f"Reopened task #{args.task_id}.")
@@ -1093,6 +1141,33 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
         )
         if args.table:
             _print_stats_days_table(trends.days)
+        return 0
+    if args.stats_action == "focus":
+        try:
+            items = compute_focus_by_task(
+                storage, days=args.days, end_date=args.end_date
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        if not items:
+            print("No completed focus sessions found.")
+            return 0
+        if args.table:
+            rows = [
+                [
+                    f"#{item.task_id}" if item.task_id is not None else "-",
+                    item.title,
+                    item.sessions,
+                    item.minutes,
+                ]
+                for item in items
+            ]
+            _print_table(["Task", "Title", "Sessions", "Minutes"], rows)
+            return 0
+        for item in items:
+            prefix = f"#{item.task_id} " if item.task_id is not None else ""
+            print(f"{prefix}{item.title}: {item.minutes}m ({item.sessions} sessions)")
         return 0
     if args.stats_action == "export":
         try:
