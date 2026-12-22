@@ -83,6 +83,21 @@ class TaskFocusSummary:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class PriorityBreakdown:
+    """Task status and overdue counts grouped by priority level."""
+
+    priority: str
+    total: int
+    open: int
+    done: int
+    overdue: int
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize priority breakdown to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
 def _series_to_dict(stats: WeeklyStats | TrendStats) -> dict[str, Any]:
     payload = asdict(stats)
     payload["days"] = [day.to_dict() for day in stats.days]
@@ -258,6 +273,73 @@ def compute_focus_by_task(
     return summaries
 
 
+def compute_priority_breakdown(
+    storage: Storage, as_of: str | None = None
+) -> list[PriorityBreakdown]:
+    """Compute open, done, and overdue task counts grouped by priority."""
+    ref_day = _resolve_date(as_of).isoformat()
+    counts: dict[str, list[int]] = {
+        "high": [0, 0, 0, 0],
+        "medium": [0, 0, 0, 0],
+        "low": [0, 0, 0, 0],
+    }
+    for task in storage.list_tasks():
+        bucket = counts.setdefault(task.priority, [0, 0, 0, 0])
+        bucket[0] += 1
+        if task.status == "done":
+            bucket[2] += 1
+        else:
+            bucket[1] += 1
+            if task.due_date is not None and task.due_date < ref_day:
+                bucket[3] += 1
+    return [
+        PriorityBreakdown(
+            priority=prio,
+            total=vals[0],
+            open=vals[1],
+            done=vals[2],
+            overdue=vals[3],
+        )
+        for prio, vals in counts.items()
+    ]
+
+
+def compute_active_day_streak(
+    storage: Storage, as_of: str | None = None
+) -> int:
+    """Compute consecutive active days across tasks, focus, notes, snippets, and habits."""
+    ref_date = _resolve_date(as_of)
+    ref_str = ref_date.isoformat()
+    active_days: set[date] = set()
+
+    def _record(day_str: str | None) -> None:
+        if day_str and day_str <= ref_str:
+            active_days.add(date.fromisoformat(day_str))
+
+    for task in storage.list_tasks():
+        _record(_date_part(task.completed_at))
+    for session in storage.list_sessions(limit=100_000, status="completed"):
+        _record(_date_part(session.ended_at or session.started_at))
+    for note in storage.list_notes():
+        _record(_date_part(note.created_at))
+    for snippet in storage.list_snippets():
+        _record(_date_part(snippet.created_at))
+    for log in storage.list_habit_logs():
+        _record(log.logged_date)
+
+    cursor: date | None = None
+    if ref_date in active_days:
+        cursor = ref_date
+    elif (ref_date - timedelta(days=1)) in active_days:
+        cursor = ref_date - timedelta(days=1)
+
+    streak = 0
+    while cursor is not None and cursor in active_days:
+        streak += 1
+        cursor -= timedelta(days=1)
+    return streak
+
+
 def build_dashboard_summary(
     storage: Storage, target_date: str | None = None
 ) -> dict[str, Any]:
@@ -295,4 +377,5 @@ def build_dashboard_summary(
         },
         "active_session": asdict(active_session) if active_session is not None else None,
         "top_streak": max((s.current_streak for s in streaks), default=0),
+        "active_day_streak": compute_active_day_streak(storage, as_of=resolved_day),
     }

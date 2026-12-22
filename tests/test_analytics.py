@@ -9,8 +9,10 @@ from pathlib import Path
 
 from devpulse.analytics import (
     build_dashboard_summary,
+    compute_active_day_streak,
     compute_daily_stats,
     compute_focus_by_task,
+    compute_priority_breakdown,
     compute_trend_stats,
     compute_weekly_stats,
 )
@@ -153,6 +155,35 @@ class AnalyticsTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             compute_focus_by_task(self.storage, days=0)
+
+    def test_compute_priority_breakdown_and_active_day_streak(self) -> None:
+        t_high = self.storage.add_task("Urgent fix", priority="high", due_date="2026-12-10")
+        t_med = self.storage.add_task("Medium task", priority="medium", due_date="2026-12-25")
+        self.storage.add_task("Low task", priority="low")
+        self.storage.complete_task(t_med.id)
+
+        breakdown = compute_priority_breakdown(self.storage, as_of="2026-12-18")
+        by_prio = {item.priority: item for item in breakdown}
+        self.assertEqual([item.priority for item in breakdown], ["high", "medium", "low"])
+        self.assertEqual(by_prio["high"].open, 1)
+        self.assertEqual(by_prio["high"].overdue, 1)
+        self.assertEqual(by_prio["medium"].done, 1)
+        self.assertEqual(by_prio["low"].total, 1)
+        self.assertEqual(by_prio["high"].to_dict()["overdue"], 1)
+
+        # Active days: 2026-12-16 (snippet), 2026-12-18 (task/session/note/habit)
+        # Add activity on 2026-12-17 so 16..18 forms a 3-day streak
+        h = self.storage.add_habit("Streak test")
+        self.storage.check_habit(h.id, on_date="2026-12-16")
+        self.storage.check_habit(h.id, on_date="2026-12-17")
+        self.storage.check_habit(h.id, on_date="2026-12-18")
+        self.assertEqual(compute_active_day_streak(self.storage, as_of="2026-12-18"), 3)
+        self.assertEqual(compute_active_day_streak(self.storage, as_of="2026-12-19"), 3)
+        self.assertEqual(compute_active_day_streak(self.storage, as_of="2026-12-21"), 0)
+
+        summary = build_dashboard_summary(self.storage, target_date="2026-12-18")
+        self.assertEqual(summary["active_day_streak"], 3)
+        self.assertGreaterEqual(t_high.id, 1)
 
 
 if __name__ == "__main__":
