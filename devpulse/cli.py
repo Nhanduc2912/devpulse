@@ -13,6 +13,7 @@ from devpulse.analytics import (
     build_dashboard_summary,
     compute_daily_stats,
     compute_focus_by_task,
+    compute_priority_breakdown,
     compute_trend_stats,
     compute_weekly_stats,
 )
@@ -453,6 +454,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--table",
         action="store_true",
         help="Render focus breakdown as an aligned table.",
+    )
+
+    stats_priorities = stats_sub.add_parser(
+        "priorities", help="Show open, done, and overdue task counts by priority."
+    )
+    stats_priorities.add_argument(
+        "--as-of",
+        default=None,
+        help="Optional reference date in YYYY-MM-DD format (default: today UTC).",
+    )
+    stats_priorities.add_argument(
+        "--table",
+        action="store_true",
+        help="Render priority breakdown as an aligned table.",
     )
 
     stats_export = stats_sub.add_parser("export", help="Export daily, weekly, or trend stats.")
@@ -1232,6 +1247,25 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             prefix = f"#{item.task_id} " if item.task_id is not None else ""
             print(f"{prefix}{item.title}: {item.minutes}m ({item.sessions} sessions)")
         return 0
+    if args.stats_action == "priorities":
+        try:
+            items = compute_priority_breakdown(storage, as_of=args.as_of)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        if args.table:
+            rows = [
+                [item.priority, item.open, item.done, item.overdue, item.total]
+                for item in items
+            ]
+            _print_table(["Priority", "Open", "Done", "Overdue", "Total"], rows)
+            return 0
+        for item in items:
+            print(
+                f"{item.priority}: {item.open} open ({item.overdue} overdue), "
+                f"{item.done} done (total: {item.total})"
+            )
+        return 0
     if args.stats_action == "export":
         try:
             if args.period == "daily":
@@ -1334,6 +1368,7 @@ def _handle_summary(args: argparse.Namespace, storage: Storage) -> int:
         f"  Habits: {counts['habits']} tracked, top streak {summary['top_streak']}d, "
         f"{daily['habit_checkins']} check-ins today"
     )
+    print(f"  Active streak: {summary['active_day_streak']}d")
     print(f"  Vault: {counts['notes']} notes, {counts['snippets']} snippets")
     return 0
 

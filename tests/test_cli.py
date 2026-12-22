@@ -453,6 +453,19 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Error:", out)
 
+        self._run_cli("task", "add", "Overdue high", "--priority", "high", "--due", "2020-01-01")
+        code, out = self._run_cli("stats", "priorities", "--as-of", "2026-12-18")
+        self.assertEqual(code, 0)
+        self.assertIn("high: 1 open (1 overdue), 0 done (total: 1)", out)
+
+        code, out = self._run_cli("stats", "priorities", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Priority | Open | Done | Overdue | Total", out)
+
+        code, out = self._run_cli("stats", "priorities", "--as-of", "invalid")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", out)
+
     def test_export_cli_workflow(self) -> None:
         self._run_cli("task", "add", "Exportable task", "--priority", "high")
         self._run_cli("habit", "add", "Daily review")
@@ -535,11 +548,13 @@ class CliTaskTests(unittest.TestCase):
         self.assertIn("DevPulse Summary", out)
         self.assertIn("1 open (1 overdue)", out)
         self.assertIn("Active timer: Morning sprint (25m)", out)
+        self.assertIn("Active streak:", out)
         self.assertIn("Vault: 1 notes, 0 snippets", out)
 
         code, json_out = self._run_cli("summary", "--json")
         self.assertEqual(code, 0)
         self.assertIn('"tasks_overdue": 1', json_out)
+        self.assertIn('"active_day_streak":', json_out)
 
         code, err_out = self._run_cli("summary", "--date", "bad-date")
         self.assertEqual(code, 1)
