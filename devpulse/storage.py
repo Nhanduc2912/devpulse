@@ -7,9 +7,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Callable, Iterable, Iterator, TypeVar
 
 _UNSET: Any = object()
+_T = TypeVar("_T")
 
 
 SCHEMA_SQL = """
@@ -270,6 +271,42 @@ class Storage:
         return tuple(tag for tag in raw.split(",") if tag)
 
     @staticmethod
+    def _resolve_required_str(value: Any, existing: str, field_label: str) -> str:
+        if value is _UNSET:
+            return existing
+        cleaned = str(value).strip()
+        if not cleaned:
+            raise ValueError(f"{field_label} cannot be empty.")
+        return cleaned
+
+    @staticmethod
+    def _resolve_tags_update(
+        tags: Any, existing_tags: tuple[str, ...]
+    ) -> tuple[tuple[str, ...], str]:
+        if tags is _UNSET:
+            return existing_tags, ",".join(existing_tags)
+        return Storage._serialize_tags(tags)
+
+    def _get_by_id(
+        self,
+        table: str,
+        columns: str,
+        row_id: int,
+        mapper: Callable[[sqlite3.Row], _T],
+    ) -> _T | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                f"SELECT {columns} FROM {table} WHERE id = ?",
+                (row_id,),
+            ).fetchone()
+        return mapper(row) if row is not None else None
+
+    def _delete_by_id(self, table: str, row_id: int) -> bool:
+        with self._connect() as conn:
+            cursor = conn.execute(f"DELETE FROM {table} WHERE id = ?", (row_id,))
+            return cursor.rowcount > 0
+
+    @staticmethod
     def _row_to_task(row: sqlite3.Row) -> Task:
         return Task(
             id=row["id"],
@@ -319,15 +356,12 @@ class Storage:
 
     def get_task(self, task_id: int) -> Task | None:
         """Fetch a single task by ID, or None if it does not exist."""
-        with self._connect() as conn:
-            row = conn.execute(
-                (
-                    "SELECT id, title, priority, status, tags, due_date, created_at, completed_at "
-                    "FROM tasks WHERE id = ?"
-                ),
-                (task_id,),
-            ).fetchone()
-        return self._row_to_task(row) if row is not None else None
+        return self._get_by_id(
+            "tasks",
+            "id, title, priority, status, tags, due_date, created_at, completed_at",
+            task_id,
+            self._row_to_task,
+        )
 
     def list_tasks(
         self,
@@ -408,12 +442,7 @@ class Storage:
         if existing is None:
             return None
 
-        if title is _UNSET:
-            new_title = existing.title
-        else:
-            new_title = str(title).strip()
-            if not new_title:
-                raise ValueError("Task title cannot be empty.")
+        new_title = self._resolve_required_str(title, existing.title, "Task title")
 
         if priority is _UNSET:
             new_priority = existing.priority
@@ -422,11 +451,7 @@ class Storage:
                 raise ValueError(f"Invalid priority: {priority}")
             new_priority = str(priority)
 
-        if tags is _UNSET:
-            new_tags = existing.tags
-            tags_str = ",".join(new_tags)
-        else:
-            new_tags, tags_str = self._serialize_tags(tags)
+        new_tags, tags_str = self._resolve_tags_update(tags, existing.tags)
 
         if due_date is _UNSET:
             new_due = existing.due_date
@@ -452,9 +477,7 @@ class Storage:
 
     def delete_task(self, task_id: int) -> bool:
         """Delete a task by ID. Returns True if a row was removed."""
-        with self._connect() as conn:
-            cursor = conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
-            return cursor.rowcount > 0
+        return self._delete_by_id("tasks", task_id)
 
     @staticmethod
     def _row_to_session(row: sqlite3.Row) -> FocusSession:
@@ -482,15 +505,12 @@ class Storage:
 
     def get_session(self, session_id: int) -> FocusSession | None:
         """Fetch a single focus session by ID, or None if it does not exist."""
-        with self._connect() as conn:
-            row = conn.execute(
-                (
-                    "SELECT id, label, task_id, duration_minutes, started_at, ended_at, status "
-                    "FROM focus_sessions WHERE id = ?"
-                ),
-                (session_id,),
-            ).fetchone()
-        return self._row_to_session(row) if row is not None else None
+        return self._get_by_id(
+            "focus_sessions",
+            "id, label, task_id, duration_minutes, started_at, ended_at, status",
+            session_id,
+            self._row_to_session,
+        )
 
     def get_active_session(self) -> FocusSession | None:
         """Return the currently running focus session, if any."""
@@ -615,11 +635,7 @@ class Storage:
 
     def delete_session(self, session_id: int) -> bool:
         """Delete a focus session by ID. Returns True if removed."""
-        with self._connect() as conn:
-            cursor = conn.execute(
-                "DELETE FROM focus_sessions WHERE id = ?", (session_id,)
-            )
-            return cursor.rowcount > 0
+        return self._delete_by_id("focus_sessions", session_id)
 
     @staticmethod
     def _row_to_note(row: sqlite3.Row) -> Note:
@@ -673,18 +689,16 @@ class Storage:
 
     def get_note(self, note_id: int) -> Note | None:
         """Fetch a single note by ID."""
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT id, title, body, tags, created_at FROM notes WHERE id = ?",
-                (note_id,),
-            ).fetchone()
-        return self._row_to_note(row) if row is not None else None
+        return self._get_by_id(
+            "notes",
+            "id, title, body, tags, created_at",
+            note_id,
+            self._row_to_note,
+        )
 
     def delete_note(self, note_id: int) -> bool:
         """Delete a note by ID. Returns True if removed."""
-        with self._connect() as conn:
-            cursor = conn.execute("DELETE FROM notes WHERE id = ?", (note_id,))
-            return cursor.rowcount > 0
+        return self._delete_by_id("notes", note_id)
 
     def update_note(
         self,
@@ -699,19 +713,9 @@ class Storage:
         if existing is None:
             return None
 
-        if title is _UNSET:
-            new_title = existing.title
-        else:
-            new_title = str(title).strip()
-            if not new_title:
-                raise ValueError("Note title cannot be empty.")
-
+        new_title = self._resolve_required_str(title, existing.title, "Note title")
         new_body = existing.body if body is _UNSET else str(body).strip()
-        if tags is _UNSET:
-            new_tags = existing.tags
-            tags_str = ",".join(new_tags)
-        else:
-            new_tags, tags_str = self._serialize_tags(tags)
+        new_tags, tags_str = self._resolve_tags_update(tags, existing.tags)
 
         with self._connect() as conn:
             conn.execute(
@@ -800,18 +804,16 @@ class Storage:
 
     def get_snippet(self, snippet_id: int) -> Snippet | None:
         """Fetch a snippet by ID."""
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT id, title, language, code, tags, created_at FROM snippets WHERE id = ?",
-                (snippet_id,),
-            ).fetchone()
-        return self._row_to_snippet(row) if row is not None else None
+        return self._get_by_id(
+            "snippets",
+            "id, title, language, code, tags, created_at",
+            snippet_id,
+            self._row_to_snippet,
+        )
 
     def delete_snippet(self, snippet_id: int) -> bool:
         """Delete a snippet by ID. Returns True if removed."""
-        with self._connect() as conn:
-            cursor = conn.execute("DELETE FROM snippets WHERE id = ?", (snippet_id,))
-            return cursor.rowcount > 0
+        return self._delete_by_id("snippets", snippet_id)
 
     def update_snippet(
         self,
@@ -827,12 +829,7 @@ class Storage:
         if existing is None:
             return None
 
-        if title is _UNSET:
-            new_title = existing.title
-        else:
-            new_title = str(title).strip()
-            if not new_title:
-                raise ValueError("Snippet title cannot be empty.")
+        new_title = self._resolve_required_str(title, existing.title, "Snippet title")
 
         if language is _UNSET:
             new_lang = existing.language
@@ -848,11 +845,7 @@ class Storage:
             if not new_code.strip():
                 raise ValueError("Snippet code cannot be empty.")
 
-        if tags is _UNSET:
-            new_tags = existing.tags
-            tags_str = ",".join(new_tags)
-        else:
-            new_tags, tags_str = self._serialize_tags(tags)
+        new_tags, tags_str = self._resolve_tags_update(tags, existing.tags)
 
         with self._connect() as conn:
             conn.execute(
@@ -944,12 +937,12 @@ class Storage:
 
     def get_habit(self, habit_id: int) -> Habit | None:
         """Fetch a single habit by ID."""
-        with self._connect() as conn:
-            row = conn.execute(
-                "SELECT id, name, target_per_week, created_at FROM habits WHERE id = ?",
-                (habit_id,),
-            ).fetchone()
-        return self._row_to_habit(row) if row is not None else None
+        return self._get_by_id(
+            "habits",
+            "id, name, target_per_week, created_at",
+            habit_id,
+            self._row_to_habit,
+        )
 
     def list_habits(self) -> list[Habit]:
         """Return all tracked habits ordered by creation."""
@@ -961,9 +954,7 @@ class Storage:
 
     def delete_habit(self, habit_id: int) -> bool:
         """Delete a habit and its check-in logs. Returns True if removed."""
-        with self._connect() as conn:
-            cursor = conn.execute("DELETE FROM habits WHERE id = ?", (habit_id,))
-            return cursor.rowcount > 0
+        return self._delete_by_id("habits", habit_id)
 
     def update_habit(
         self,
@@ -977,12 +968,7 @@ class Storage:
         if existing is None:
             return None
 
-        if name is _UNSET:
-            new_name = existing.name
-        else:
-            new_name = str(name).strip()
-            if not new_name:
-                raise ValueError("Habit name cannot be empty.")
+        new_name = self._resolve_required_str(name, existing.name, "Habit name")
 
         if target_per_week is _UNSET:
             new_target = existing.target_per_week
