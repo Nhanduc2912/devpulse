@@ -29,9 +29,12 @@ class CompletionTests(unittest.TestCase):
         self.assertIn("streak", subcommands["habit"])
         self.assertIn("edit", subcommands["habit"])
         self.assertIn("show", subcommands["task"])
+        self.assertIn("--priority", options["task:list"])
+        self.assertIn("edit", subcommands["timer"])
         self.assertIn("trends", subcommands["stats"])
         self.assertIn("weekly", subcommands["stats"])
         self.assertIn("focus", subcommands["stats"])
+        self.assertIn("priorities", subcommands["stats"])
         self.assertIn("--format", options["export"])
         self.assertIn("--port", options["serve"])
         self.assertIn("--host", options["serve"])
@@ -45,14 +48,20 @@ class CompletionTests(unittest.TestCase):
         bash_script = generate_completion(parser, "bash")
         self.assertIn("complete -F _devpulse_completions devpulse", bash_script)
         self.assertIn("habit)", bash_script)
+        self.assertIn("task:list)", bash_script)
+        self.assertIn("--priority", bash_script)
 
         zsh_script = generate_completion(parser, "zsh")
         self.assertIn("#compdef devpulse", zsh_script)
         self.assertIn("stats)", zsh_script)
+        self.assertIn("task:list)", zsh_script)
+        self.assertIn("--overdue", zsh_script)
 
         ps_script = generate_completion(parser, "powershell")
         self.assertIn("Register-ArgumentCompleter", ps_script)
         self.assertIn("'habit'", ps_script)
+        self.assertIn("'task:list'", ps_script)
+        self.assertIn("'--priority'", ps_script)
 
         with self.assertRaises(ValueError):
             generate_completion(parser, "fish")

@@ -43,62 +43,107 @@ def extract_command_tree(
     return subcommands, options
 
 
-def generate_completion(parser: argparse.ArgumentParser, shell: str) -> str:
-    """Generate a shell completion script for bash, zsh, or powershell."""
-    if shell not in SUPPORTED_SHELLS:
-        raise ValueError(f"Unsupported shell: {shell}")
-
-    subcommands, _ = extract_command_tree(parser)
+def _bash_completion(
+    subcommands: dict[str, list[str]], options: dict[str, list[str]]
+) -> str:
     top_commands = " ".join(sorted(subcommands))
-
-    if shell == "bash":
-        cases = "\n".join(
-            f"        {cmd})\n            COMPREPLY=( $(compgen -W \"{' '.join(children)}\" -- \"$cur\") )\n            return 0\n            ;;"
-            for cmd, children in sorted(subcommands.items())
-            if children
+    root_opts = " ".join(options.get("", ()))
+    sub_cases = "\n".join(
+        f"        {cmd})\n            COMPREPLY=( $(compgen -W \"{' '.join(children)}\" -- \"$cur\") )\n            return 0\n            ;;"
+        for cmd, children in sorted(subcommands.items())
+        if children
+    )
+    opt_cases_lines: list[str] = []
+    for key, opts in sorted(options.items()):
+        if not key or not opts:
+            continue
+        opt_cases_lines.append(
+            f"        {key})\n            COMPREPLY=( $(compgen -W \"{' '.join(opts)}\" -- \"$cur\") )\n            return 0\n            ;;"
         )
-        return f"""# bash completion for devpulse
+    opt_cases = "\n".join(opt_cases_lines)
+    return f"""# bash completion for devpulse
 _devpulse_completions() {{
-    local cur prev cmd
+    local cur cmd sub
     cur="${{COMP_WORDS[COMP_CWORD]}}"
-    prev="${{COMP_WORDS[COMP_CWORD-1]}}"
     if [[ $COMP_CWORD -eq 1 ]]; then
-        COMPREPLY=( $(compgen -W "{top_commands}" -- "$cur") )
+        if [[ "$cur" == -* ]]; then
+            COMPREPLY=( $(compgen -W "{root_opts}" -- "$cur") )
+        else
+            COMPREPLY=( $(compgen -W "{top_commands}" -- "$cur") )
+        fi
         return 0
     fi
     cmd="${{COMP_WORDS[1]}}"
+    if [[ $COMP_CWORD -eq 2 && "$cur" != -* ]]; then
+        case "$cmd" in
+{sub_cases}
+        esac
+    fi
+    sub="${{COMP_WORDS[2]}}"
+    case "$cmd:$sub" in
+{opt_cases}
+    esac
     case "$cmd" in
-{cases}
+{opt_cases}
     esac
 }}
 complete -F _devpulse_completions devpulse
 """
 
-    if shell == "zsh":
-        sub_cases = "\n".join(
-            f"        {cmd}) _values 'action' {' '.join(children)} ;;"
-            for cmd, children in sorted(subcommands.items())
-            if children
-        )
-        return f"""#compdef devpulse
+
+def _zsh_completion(
+    subcommands: dict[str, list[str]], options: dict[str, list[str]]
+) -> str:
+    top_commands = " ".join(sorted(subcommands))
+    root_opts = " ".join(options.get("", ()))
+    sub_cases = "\n".join(
+        f"        {cmd}) _values 'action' {' '.join(children)} ;;"
+        for cmd, children in sorted(subcommands.items())
+        if children
+    )
+    opt_cases = "\n".join(
+        f"        {key}) _values 'option' {' '.join(opts)} ;;"
+        for key, opts in sorted(options.items())
+        if key and opts
+    )
+    return f"""#compdef devpulse
 _devpulse() {{
     local -a commands
     commands=({top_commands})
     if (( CURRENT == 2 )); then
-        _describe 'command' commands
+        if [[ "$words[2]" == -* ]]; then
+            _values 'option' {root_opts}
+        else
+            _describe 'command' commands
+        fi
         return
     fi
-    case "$words[2]" in
+    if (( CURRENT == 3 )) && [[ "$words[3]" != -* ]]; then
+        case "$words[2]" in
 {sub_cases}
+        esac
+    fi
+    case "$words[2]:$words[3]" in
+{opt_cases}
+    esac
+    case "$words[2]" in
+{opt_cases}
     esac
 }}
 compdef _devpulse devpulse
 """
 
-    # powershell
+
+def _powershell_completion(
+    subcommands: dict[str, list[str]], options: dict[str, list[str]]
+) -> str:
     ps_map = "\n".join(
         f"        '{cmd}' = @({', '.join(repr(c) for c in children)})"
         for cmd, children in sorted(subcommands.items())
+    )
+    ps_opts = "\n".join(
+        f"        '{key}' = @({', '.join(repr(o) for o in opts)})"
+        for key, opts in sorted(options.items())
     )
     top_ps = ", ".join(repr(c) for c in sorted(subcommands))
     return f"""# PowerShell completion for devpulse
@@ -109,17 +154,40 @@ Register-ArgumentCompleter -Native -CommandName devpulse -ScriptBlock {{
     $subs = @{{
 {ps_map}
     }}
+    $opts = @{{
+{ps_opts}
+    }}
     if ($tokens.Count -le 2) {{
-        $top | Where-Object {{ $_ -like "$wordToComplete*" }} | ForEach-Object {{
+        $pool = if ($wordToComplete -like '-*') {{ $opts[''] }} else {{ $top }}
+        $pool | Where-Object {{ $_ -like "$wordToComplete*" }} | ForEach-Object {{
             [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
         }}
         return
     }}
     $cmd = $tokens[1]
-    if ($subs.ContainsKey($cmd)) {{
+    if ($subs.ContainsKey($cmd) -and $subs[$cmd].Count -gt 0 -and $tokens.Count -le 3 -and -not ($wordToComplete -like '-*')) {{
         $subs[$cmd] | Where-Object {{ $_ -like "$wordToComplete*" }} | ForEach-Object {{
             [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
         }}
+        return
+    }}
+    $optKey = if ($tokens.Count -ge 3) {{ "$cmd`:$($tokens[2])" }} else {{ $cmd }}
+    $pool = if ($opts.ContainsKey($optKey)) {{ $opts[$optKey] }} elseif ($opts.ContainsKey($cmd)) {{ $opts[$cmd] }} else {{ @() }}
+    $pool | Where-Object {{ $_ -like "$wordToComplete*" }} | ForEach-Object {{
+        [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)
     }}
 }}
 """
+
+
+def generate_completion(parser: argparse.ArgumentParser, shell: str) -> str:
+    """Generate a shell completion script for bash, zsh, or powershell."""
+    if shell not in SUPPORTED_SHELLS:
+        raise ValueError(f"Unsupported shell: {shell}")
+
+    subcommands, options = extract_command_tree(parser)
+    if shell == "bash":
+        return _bash_completion(subcommands, options)
+    if shell == "zsh":
+        return _zsh_completion(subcommands, options)
+    return _powershell_completion(subcommands, options)
