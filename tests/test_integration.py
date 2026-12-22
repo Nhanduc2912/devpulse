@@ -340,6 +340,101 @@ class DevPulseIntegrationTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=2)
 
+    def test_priority_filters_timer_edit_single_gets_and_priority_stats_round_trip(
+        self,
+    ) -> None:
+        self.assertEqual(
+            self._run("task", "add", "Critical fix", "--priority", "high", "--due", "2020-01-01")[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("task", "add", "Routine chore", "--priority", "low")[0],
+            0,
+        )
+        self.assertEqual(self._run("timer", "log", "Initial work", "--minutes", "15")[0], 0)
+        self.assertEqual(
+            self._run(
+                "timer", "edit", "1", "--label", "Critical patch", "--minutes", "35", "--task-id", "1"
+            )[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("note", "add", "Patch notes", "--body", "Fixed root cause")[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("snippet", "add", "Quick check", "--lang", "python", "--code", "assert True")[0],
+            0,
+        )
+        self.assertEqual(self._run("habit", "add", "Code review", "--target", "5")[0], 0)
+        self.assertEqual(self._run("habit", "check", "1")[0], 0)
+
+        code, prio_list = self._run("task", "list", "--priority", "high")
+        self.assertEqual(code, 0)
+        self.assertIn("Critical fix", prio_list)
+        self.assertNotIn("Routine chore", prio_list)
+
+        code, prio_stats = self._run("stats", "priorities", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Priority | Open | Done | Overdue | Total", prio_stats)
+
+        code, focus_md = self._run("stats", "focus", "--format", "md")
+        self.assertEqual(code, 0)
+        self.assertIn("#1 Critical fix: 35m (1 sessions)", focus_md)
+
+        code, summary_json = self._run("summary", "--json")
+        self.assertEqual(code, 0)
+        self.assertGreaterEqual(json.loads(summary_json)["active_day_streak"], 1)
+
+        storage = Storage(Config.from_env().db_path)
+        server = create_server(storage, host="127.0.0.1", port=0, quiet=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with urlopen(f"{base}/api/tasks?priority=high", timeout=5) as resp:
+                tasks = json.loads(resp.read().decode("utf-8"))["tasks"]
+                self.assertEqual([t["title"] for t in tasks], ["Critical fix"])
+
+            patch_timer = Request(
+                f"{base}/api/timer/1",
+                data=json.dumps({"minutes": 40}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="PATCH",
+            )
+            with urlopen(patch_timer, timeout=5) as resp:
+                self.assertEqual(
+                    json.loads(resp.read().decode("utf-8"))["session"]["duration_minutes"],
+                    40,
+                )
+
+            with urlopen(f"{base}/api/notes/1", timeout=5) as resp:
+                self.assertEqual(
+                    json.loads(resp.read().decode("utf-8"))["note"]["title"],
+                    "Patch notes",
+                )
+
+            with urlopen(f"{base}/api/snippets/1", timeout=5) as resp:
+                self.assertEqual(
+                    json.loads(resp.read().decode("utf-8"))["snippet"]["title"],
+                    "Quick check",
+                )
+
+            with urlopen(f"{base}/api/habits/1", timeout=5) as resp:
+                self.assertEqual(
+                    json.loads(resp.read().decode("utf-8"))["habit"]["name"],
+                    "Code review",
+                )
+
+            with urlopen(f"{base}/api/stats/priorities", timeout=5) as resp:
+                prio_items = json.loads(resp.read().decode("utf-8"))["items"]
+                self.assertEqual(prio_items[0]["priority"], "high")
+                self.assertEqual(prio_items[0]["overdue"], 1)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
 
 if __name__ == "__main__":
     unittest.main()
