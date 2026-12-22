@@ -19,7 +19,7 @@ from devpulse.analytics import (
     compute_weekly_stats,
 )
 from devpulse.export import export_snapshot
-from devpulse.storage import Storage
+from devpulse.storage import HabitStreak, Storage
 
 EXPORT_CONTENT_TYPES: dict[str, str] = {
     "json": "application/json; charset=utf-8",
@@ -260,6 +260,21 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         action = parts[1] if len(parts) == 2 else None
         return item_id, action
 
+    @staticmethod
+    def _serialize_habit_streak(item: HabitStreak) -> dict[str, Any]:
+        return {
+            "id": item.habit.id,
+            "name": item.habit.name,
+            "target_per_week": item.habit.target_per_week,
+            "created_at": item.habit.created_at,
+            "current_streak": item.current_streak,
+            "longest_streak": item.longest_streak,
+            "total_checkins": item.total_checkins,
+            "weekly_checkins": item.weekly_checkins,
+            "checked_today": item.checked_today,
+            "last_checked_date": item.last_checked_date,
+        }
+
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         path = parsed.path
@@ -407,23 +422,22 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 streaks = self.storage.list_habit_streaks(as_of=as_of)
                 self._send_json(
                     HTTPStatus.OK,
-                    {
-                        "habits": [
-                            {
-                                "id": item.habit.id,
-                                "name": item.habit.name,
-                                "target_per_week": item.habit.target_per_week,
-                                "created_at": item.habit.created_at,
-                                "current_streak": item.current_streak,
-                                "longest_streak": item.longest_streak,
-                                "total_checkins": item.total_checkins,
-                                "weekly_checkins": item.weekly_checkins,
-                                "checked_today": item.checked_today,
-                                "last_checked_date": item.last_checked_date,
-                            }
-                            for item in streaks
-                        ]
-                    },
+                    {"habits": [self._serialize_habit_streak(item) for item in streaks]},
+                )
+                return
+
+            habit_match = self._parse_resource_path(path, "habits")
+            if habit_match is not None and habit_match[1] is None:
+                habit_id = habit_match[0]
+                if self.storage.get_habit(habit_id) is None:
+                    self._send_error_json(
+                        HTTPStatus.NOT_FOUND, f"Habit #{habit_id} not found."
+                    )
+                    return
+                as_of = self._first_param(query, "as_of")
+                streak = self.storage.get_habit_streak(habit_id, as_of=as_of)
+                self._send_json(
+                    HTTPStatus.OK, {"habit": self._serialize_habit_streak(streak)}
                 )
                 return
 
@@ -462,6 +476,22 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     },
                 )
                 return
+
+            for resource, key, label, getter in (
+                ("notes", "note", "Note", self.storage.get_note),
+                ("snippets", "snippet", "Snippet", self.storage.get_snippet),
+            ):
+                item_match = self._parse_resource_path(path, resource)
+                if item_match is not None and item_match[1] is None:
+                    item_id = item_match[0]
+                    item = getter(item_id)
+                    if item is None:
+                        self._send_error_json(
+                            HTTPStatus.NOT_FOUND, f"{label} #{item_id} not found."
+                        )
+                        return
+                    self._send_json(HTTPStatus.OK, {key: asdict(item)})
+                    return
 
             if path == "/api/tags":
                 entity = self._first_param(query, "entity") or "all"

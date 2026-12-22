@@ -298,6 +298,16 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(habits_list["habits"][0]["current_streak"], 1)
         self.assertEqual(habits_list["habits"][0]["weekly_checkins"], 1)
 
+        status, single_habit = self._request_json(
+            f"/api/habits/{habit_id}?as_of=2026-12-19"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(single_habit["habit"]["name"], "Read docs")
+        self.assertEqual(single_habit["habit"]["current_streak"], 1)
+
+        status, missing_habit = self._request_json("/api/habits/9999")
+        self.assertEqual(status, 404)
+
         status, unchecked = self._request_json(
             f"/api/habits/{habit_id}/uncheck",
             method="POST",
@@ -341,6 +351,13 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(len(notes_list["notes"]), 1)
 
+        status, single_note = self._request_json(f"/api/notes/{note_id}")
+        self.assertEqual(status, 200)
+        self.assertEqual(single_note["note"]["title"], "Design")
+
+        status, missing_note = self._request_json("/api/notes/9999")
+        self.assertEqual(status, 404)
+
         status, patched_note = self._request_json(
             f"/api/notes/{note_id}",
             method="PATCH",
@@ -374,6 +391,13 @@ class ServerApiTests(unittest.TestCase):
         status, snippets_list = self._request_json("/api/snippets?lang=python")
         self.assertEqual(status, 200)
         self.assertEqual(len(snippets_list["snippets"]), 1)
+
+        status, single_snip = self._request_json(f"/api/snippets/{snippet_id}")
+        self.assertEqual(status, 200)
+        self.assertEqual(single_snip["snippet"]["language"], "python")
+
+        status, missing_snip_get = self._request_json("/api/snippets/9999")
+        self.assertEqual(status, 404)
 
         status, lang_counts = self._request_json("/api/snippets/languages")
         self.assertEqual(status, 200)
