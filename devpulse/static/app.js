@@ -87,7 +87,7 @@ function renderSummary(summary) {
   $("kpi-focus-today").textContent = `${daily.focus_minutes ?? 0}m`;
   $("kpi-focus-week").textContent = `${weekly.focus_minutes ?? 0}m this week`;
   $("kpi-top-streak").textContent = `${summary.top_streak ?? 0}d`;
-  $("kpi-habits-count").textContent = `${counts.habits ?? 0} tracked habits`;
+  $("kpi-habits-count").textContent = `${counts.habits ?? 0} habits · ${summary.active_day_streak ?? 0}d active streak`;
   const vaultTotal = (counts.notes ?? 0) + (counts.snippets ?? 0);
   $("kpi-vault-total").textContent = String(vaultTotal);
   $("kpi-vault-detail").textContent = `${counts.notes ?? 0} notes, ${counts.snippets ?? 0} snippets`;
@@ -497,6 +497,22 @@ function renderSnippets(snippets) {
       el("p", "item-title", `${snippet.title} (${snippet.language}${tagMeta})`),
       el("pre", "code-preview", snippet.code)
     );
+    const actions = el("div", "button-row");
+    const copyBtn = el("button", "btn btn-secondary btn-sm", "Copy");
+    copyBtn.type = "button";
+    copyBtn.setAttribute("aria-label", `Copy snippet ${snippet.title}`);
+    copyBtn.addEventListener("click", async () => {
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.writeText) {
+          throw new Error("Clipboard API unavailable.");
+        }
+        await navigator.clipboard.writeText(snippet.code);
+        setFeedback(`Copied snippet "${snippet.title}".`);
+      } catch (err) {
+        setFeedback(err.message || "Unable to copy snippet.", true);
+      }
+    });
+
     const delBtn = el("button", "btn btn-danger btn-sm", "Delete");
     delBtn.type = "button";
     delBtn.setAttribute("aria-label", `Delete snippet ${snippet.title}`);
@@ -509,7 +525,8 @@ function renderSnippets(snippets) {
         setFeedback(err.message, true);
       }
     });
-    li.append(main, delBtn);
+    actions.append(copyBtn, delBtn);
+    li.append(main, actions);
     return li;
   });
   list.replaceChildren(...items);
@@ -525,6 +542,7 @@ async function loadTrends() {
 async function loadTasks() {
   const params = new URLSearchParams();
   const status = $("task-status-filter").value;
+  const priority = $("task-priority-filter").value;
   const search = $("task-search").value.trim();
   const sort = $("task-sort").value;
   if (status === "overdue") {
@@ -532,6 +550,7 @@ async function loadTasks() {
   } else if (status) {
     params.set("status", status);
   }
+  if (priority) params.set("priority", priority);
   if (search) params.set("search", search);
   if (sort) params.set("sort", sort);
   const query = params.toString();
@@ -539,24 +558,50 @@ async function loadTasks() {
   renderTasks(data.tasks || []);
 }
 
+function populateTimerTasks(tasks) {
+  const select = $("timer-task-select");
+  if (!select) return;
+  const previous = select.value;
+  const options = [el("option", "", "None")];
+  options[0].value = "";
+  tasks.forEach((task) => {
+    const opt = el("option", "", `#${task.id} ${task.title}`);
+    opt.value = String(task.id);
+    options.push(opt);
+  });
+  select.replaceChildren(...options);
+  if (previous && tasks.some((t) => String(t.id) === previous)) {
+    select.value = previous;
+  }
+}
+
+async function loadVault() {
+  const search = $("vault-search") ? $("vault-search").value.trim() : "";
+  const suffix = search ? `?search=${encodeURIComponent(search)}` : "";
+  const [notesData, snippetsData] = await Promise.all([
+    apiRequest(`/api/notes${suffix}`),
+    apiRequest(`/api/snippets${suffix}`),
+  ]);
+  renderNotes(notesData.notes || []);
+  renderSnippets(snippetsData.snippets || []);
+}
+
 async function refreshWorkspace() {
   const pill = $("server-status");
   try {
-    const [health, summary, timerData, habitsData, notesData, snippetsData] =
+    const [health, summary, timerData, habitsData, openTasksData] =
       await Promise.all([
         apiRequest("/api/health"),
         apiRequest("/api/summary"),
         apiRequest("/api/timer?limit=6"),
         apiRequest("/api/habits"),
-        apiRequest("/api/notes"),
-        apiRequest("/api/snippets"),
+        apiRequest("/api/tasks?status=todo"),
       ]);
-    await Promise.all([loadTasks(), loadTrends()]);
+    await Promise.all([loadTasks(), loadTrends(), loadVault()]);
     renderSummary(summary);
     renderTimer(timerData);
     renderHabits(habitsData.habits || []);
-    renderNotes(notesData.notes || []);
-    renderSnippets(snippetsData.snippets || []);
+    populateTimerTasks(openTasksData.tasks || []);
     pill.textContent = `Connected v${health.version}`;
     pill.className = "status-pill ok";
   } catch (err) {
@@ -596,21 +641,26 @@ function wireEvents() {
     }
   });
 
-  ["task-status-filter", "task-sort"].forEach((id) => {
+  ["task-status-filter", "task-priority-filter", "task-sort"].forEach((id) => {
     $(id).addEventListener("change", () => loadTasks().catch((e) => setFeedback(e.message, true)));
   });
   $("task-search").addEventListener("input", () => {
     loadTasks().catch((e) => setFeedback(e.message, true));
   });
+  $("vault-search").addEventListener("input", () => {
+    loadVault().catch((e) => setFeedback(e.message, true));
+  });
 
   $("timer-start-form").addEventListener("submit", async (event) => {
     event.preventDefault();
+    const rawTaskId = $("timer-task-select") ? $("timer-task-select").value : "";
     try {
       await apiRequest("/api/timer/start", {
         method: "POST",
         body: {
           label: $("timer-label-input").value,
           minutes: Number($("timer-minutes-input").value),
+          task_id: rawTaskId ? Number(rawTaskId) : null,
         },
       });
       setFeedback("Focus timer started.");
@@ -621,12 +671,14 @@ function wireEvents() {
   });
 
   $("timer-log-btn").addEventListener("click", async () => {
+    const rawTaskId = $("timer-task-select") ? $("timer-task-select").value : "";
     try {
       await apiRequest("/api/timer/log", {
         method: "POST",
         body: {
           label: $("timer-label-input").value,
           minutes: Number($("timer-minutes-input").value),
+          task_id: rawTaskId ? Number(rawTaskId) : null,
         },
       });
       $("timer-label-input").value = "";

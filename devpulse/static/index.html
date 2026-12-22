@@ -148,6 +148,15 @@
               </select>
             </div>
             <div class="field">
+              <label for="task-priority-filter">Priority</label>
+              <select id="task-priority-filter" name="priority">
+                <option value="">All</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+            <div class="field">
               <label for="task-sort">Sort</label>
               <select id="task-sort" name="sort">
                 <option value="newest">Newest</option>
@@ -188,6 +197,12 @@
                 <input id="timer-minutes-input" name="minutes" type="number" min="1" max="240" value="25" required>
               </div>
             </div>
+            <div class="field">
+              <label for="timer-task-select">Linked task (optional)</label>
+              <select id="timer-task-select" name="task_id">
+                <option value="">None</option>
+              </select>
+            </div>
             <div class="button-row">
               <button type="submit" class="btn btn-primary">Start Timer</button>
               <button id="timer-log-btn" type="button" class="btn btn-secondary">Log Completed</button>
@@ -226,7 +241,9 @@
     <section aria-labelledby="vault-heading" class="section-block card">
       <div class="card-header">
         <h2 id="vault-heading">Notes &amp; Code Snippets</h2>
-        <div class="button-row">
+        <div class="toolbar-controls">
+          <label for="vault-search" class="inline-label">Search</label>
+          <input id="vault-search" name="vault_search" type="search" placeholder="Search notes &amp; snippets">
           <button id="export-json-btn" type="button" class="btn btn-secondary">Export JSON</button>
           <button id="export-md-btn" type="button" class="btn btn-secondary">Export Markdown</button>
         </div>

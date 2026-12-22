@@ -455,6 +455,9 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn("/static/styles.css", html)
             self.assertIn("/static/app.js", html)
             self.assertIn('value="overdue"', html)
+            self.assertIn('id="task-priority-filter"', html)
+            self.assertIn('id="timer-task-select"', html)
+            self.assertIn('id="vault-search"', html)
 
         with urlopen(f"{self.base_url}/static/styles.css", timeout=5) as resp:
             self.assertEqual(resp.status, 200)
@@ -474,6 +477,10 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn("/api/snippets", js)
             self.assertIn("/uncheck", js)
             self.assertIn("tasks_overdue", js)
+            self.assertIn("active_day_streak", js)
+            self.assertIn("task-priority-filter", js)
+            self.assertIn("timer-task-select", js)
+            self.assertIn("vault-search", js)
 
     def test_export_endpoint_formats(self) -> None:
         self.storage.add_task("Export via HTTP")
