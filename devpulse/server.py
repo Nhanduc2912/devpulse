@@ -206,6 +206,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         str_fields: tuple[str, ...],
         *,
         int_fields: tuple[str, ...] = (),
+        nullable_int_fields: tuple[str, ...] = (),
         allow_tags: bool = True,
         allow_nullable_due: bool = False,
     ) -> dict[str, Any]:
@@ -218,6 +219,12 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 val = data[field]
                 if isinstance(val, bool) or not isinstance(val, int):
                     raise ValueError(f"Field '{field}' must be an integer.")
+                updates[field] = val
+        for field in nullable_int_fields:
+            if field in data:
+                val = data[field]
+                if val is not None and (isinstance(val, bool) or not isinstance(val, int)):
+                    raise ValueError(f"Field '{field}' must be an integer or null.")
                 updates[field] = val
         if allow_tags and "tags" in data:
             updates["tags"] = DevPulseRequestHandler._validate_tags(data["tags"])
@@ -334,6 +341,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/tasks":
                 tasks = self.storage.list_tasks(
                     status=self._first_param(query, "status"),
+                    priority=self._first_param(query, "priority"),
                     tag=self._first_param(query, "tag"),
                     search=self._first_param(query, "search"),
                     sort_by=self._first_param(query, "sort") or "newest",
@@ -640,8 +648,20 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 self.storage.update_task,
                 ("title", "priority"),
                 (),
+                (),
                 True,
                 True,
+            ),
+            (
+                "timer",
+                "session",
+                "Focus session",
+                self.storage.update_session,
+                ("label",),
+                ("duration_minutes",),
+                ("task_id",),
+                False,
+                False,
             ),
             (
                 "notes",
@@ -649,6 +669,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 "Note",
                 self.storage.update_note,
                 ("title", "body"),
+                (),
                 (),
                 True,
                 False,
@@ -660,6 +681,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 self.storage.update_snippet,
                 ("title", "language", "code"),
                 (),
+                (),
                 True,
                 False,
             ),
@@ -670,6 +692,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 self.storage.update_habit,
                 ("name",),
                 ("target_per_week",),
+                (),
                 False,
                 False,
             ),
@@ -682,6 +705,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 updater,
                 str_fields,
                 int_fields,
+                nullable_int_fields,
                 allow_tags,
                 allow_due,
             ) in patch_routes:
@@ -689,10 +713,13 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 if match is not None and match[1] is None:
                     item_id = match[0]
                     data = self._read_json_body()
+                    if resource == "timer" and "minutes" in data and "duration_minutes" not in data:
+                        data = {**data, "duration_minutes": data["minutes"]}
                     updates = self._extract_patch_updates(
                         data,
                         str_fields,
                         int_fields=int_fields,
+                        nullable_int_fields=nullable_int_fields,
                         allow_tags=allow_tags,
                         allow_nullable_due=allow_due,
                     )

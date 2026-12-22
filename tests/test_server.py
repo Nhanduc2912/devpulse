@@ -129,6 +129,13 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(len(filtered["tasks"]), 1)
         self.assertEqual(filtered["tasks"][0]["id"], task_id)
 
+        status, by_prio = self._request_json("/api/tasks?priority=high")
+        self.assertEqual(status, 200)
+        self.assertEqual([t["id"] for t in by_prio["tasks"]], [task_id])
+
+        status, bad_prio = self._request_json("/api/tasks?priority=urgent")
+        self.assertEqual(status, 400)
+
         status, overdue = self._request_json("/api/tasks?overdue=true&as_of=2026-12-31")
         self.assertEqual(status, 200)
         self.assertEqual([t["id"] for t in overdue["tasks"]], [task_id])
@@ -229,6 +236,30 @@ class ServerApiTests(unittest.TestCase):
         status, single_timer = self._request_json(f"/api/timer/{logged_id}")
         self.assertEqual(status, 200)
         self.assertEqual(single_timer["session"]["label"], "Quick review")
+
+        status, patched_timer = self._request_json(
+            f"/api/timer/{logged_id}",
+            method="PATCH",
+            body={"label": "Deep code review", "minutes": 35, "task_id": None},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(patched_timer["session"]["label"], "Deep code review")
+        self.assertEqual(patched_timer["session"]["duration_minutes"], 35)
+        self.assertIsNone(patched_timer["session"]["task_id"])
+
+        status, bad_timer_patch = self._request_json(
+            f"/api/timer/{logged_id}",
+            method="PATCH",
+            body={"task_id": "abc"},
+        )
+        self.assertEqual(status, 400)
+
+        status, missing_timer_patch = self._request_json(
+            "/api/timer/9999",
+            method="PATCH",
+            body={"label": "Missing"},
+        )
+        self.assertEqual(status, 404)
 
         status, del_timer = self._request_json(
             f"/api/timer/{logged_id}", method="DELETE"
