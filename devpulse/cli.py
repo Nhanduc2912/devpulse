@@ -72,6 +72,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Filter tasks by status.",
     )
     list_cmd.add_argument(
+        "--priority",
+        choices=["low", "medium", "high"],
+        default=None,
+        help="Filter tasks by priority.",
+    )
+    list_cmd.add_argument(
         "--tag",
         default=None,
         help="Filter tasks by tag.",
@@ -209,6 +215,27 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     timer_sub.add_parser("status", help="Show the currently active focus session.")
+
+    timer_edit = timer_sub.add_parser("edit", help="Edit a focus session.")
+    timer_edit.add_argument("session_id", type=int, help="Numeric session ID.")
+    timer_edit.add_argument("--label", default=None, help="New session label.")
+    timer_edit.add_argument(
+        "--minutes",
+        type=int,
+        default=None,
+        help="New duration in minutes.",
+    )
+    timer_edit.add_argument(
+        "--task-id",
+        type=int,
+        default=None,
+        help="Link session to a task ID.",
+    )
+    timer_edit.add_argument(
+        "--clear-task",
+        action="store_true",
+        help="Unlink any associated task ID.",
+    )
 
     timer_rm = timer_sub.add_parser("rm", help="Delete a focus session.")
     timer_rm.add_argument("session_id", type=int, help="Numeric session ID.")
@@ -594,6 +621,7 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
     if args.task_action == "list":
         tasks = storage.list_tasks(
             status=args.status,
+            priority=args.priority,
             tag=args.tag,
             search=args.search,
             sort_by=args.sort,
@@ -786,6 +814,41 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
                 f"#{session.id} [{session.status}] {session.label} "
                 f"({session.duration_minutes}m){task_note}"
             )
+        return 0
+    if args.timer_action == "edit":
+        if args.task_id is not None and args.clear_task:
+            print("Error: Cannot use --task-id and --clear-task together.")
+            return 1
+        if (
+            args.label is None
+            and args.minutes is None
+            and args.task_id is None
+            and not args.clear_task
+        ):
+            print("Error: Specify at least one field to update.")
+            return 1
+        try:
+            session = storage.update_session(
+                args.session_id,
+                label=args.label if args.label is not None else _UNSET,
+                duration_minutes=args.minutes if args.minutes is not None else _UNSET,
+                task_id=(
+                    None
+                    if args.clear_task
+                    else (args.task_id if args.task_id is not None else _UNSET)
+                ),
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        if session is None:
+            print(f"Focus session #{args.session_id} not found.")
+            return 1
+        task_note = f" [task #{session.task_id}]" if session.task_id else ""
+        print(
+            f"Updated session #{session.id}: {session.label} "
+            f"({session.duration_minutes}m){task_note}"
+        )
         return 0
     if args.timer_action == "rm":
         if storage.delete_session(args.session_id):

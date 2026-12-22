@@ -146,6 +146,11 @@ class CliTaskTests(unittest.TestCase):
         self.assertIn("Fix auth bug", lines[0])
         self.assertIn("Refactor CSS", lines[1])
 
+        code, out = self._run_cli("task", "list", "--priority", "high")
+        self.assertEqual(code, 0)
+        self.assertIn("Fix auth bug", out)
+        self.assertNotIn("Refactor CSS", out)
+
     def test_task_add_invalid_due_returns_error(self) -> None:
         code, out = self._run_cli("task", "add", "Bad task", "--due", "invalid-date")
         self.assertEqual(code, 1)
@@ -181,6 +186,21 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Status", out)
         self.assertIn("Docs polish", out)
+
+        self._run_cli("task", "add", "Linked task")
+        code, out = self._run_cli(
+            "timer", "edit", "2", "--label", "Docs review", "--minutes", "30", "--task-id", "1"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Updated session #2: Docs review (30m) [task #1]", out)
+
+        code, out = self._run_cli("timer", "edit", "2", "--clear-task")
+        self.assertEqual(code, 0)
+        self.assertNotIn("[task #1]", out)
+
+        code, out = self._run_cli("timer", "edit", "2")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", out)
 
         code, out = self._run_cli("timer", "rm", "2")
         self.assertEqual(code, 0)
