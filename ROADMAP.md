@@ -28,3 +28,5 @@
 - [x] Habit editing (`habit edit`, `PATCH /api/habits/<id>`), single session lookup (`GET /api/timer/<id>`), and server error body draining
 - [x] Cross-entity tag aggregation (`tags`, `GET /api/tags`) and `--table` formatting across notes, snippets, and habits
 - [x] Per-task focus analytics (`stats focus`, `GET /api/stats/focus-by-task`), `task show`, and dashboard overdue/uncheck/delete controls
+- [x] Task priority filtering (`task list --priority`, `GET /api/tasks?priority=`), focus session editing (`timer edit`, `PATCH /api/timer/<id>`), and single-item GET endpoints
+- [x] Priority breakdown & active day streak analytics (`stats priorities`, `GET /api/stats/priorities`, `summary`), option-aware completions, focus exports, and dashboard timer task linking / vault search
