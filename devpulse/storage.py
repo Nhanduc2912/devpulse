@@ -227,6 +227,12 @@ class Storage:
         return Storage._parse_iso_date(due_date, field_name="due date")
 
     @staticmethod
+    def _validate_priority(priority: str) -> str:
+        if priority not in {"low", "medium", "high"}:
+            raise ValueError(f"Invalid priority: {priority}")
+        return priority
+
+    @staticmethod
     def _build_filtered_query(
         base_query: str,
         order_clause: str,
@@ -330,8 +336,7 @@ class Storage:
         cleaned = title.strip()
         if not cleaned:
             raise ValueError("Task title cannot be empty.")
-        if priority not in {"low", "medium", "high"}:
-            raise ValueError(f"Invalid priority: {priority}")
+        self._validate_priority(priority)
         norm_tags, tags_str = self._serialize_tags(tags)
         parsed_due = self._parse_due_date(due_date)
         created_at = self._now_iso()
@@ -371,8 +376,9 @@ class Storage:
         sort_by: str = "newest",
         overdue: bool = False,
         as_of: str | None = None,
+        priority: str | None = None,
     ) -> list[Task]:
-        """Return tasks filtered by status/tag/search/overdue and sorted by the requested order."""
+        """Return tasks filtered by status/priority/tag/search/overdue and sorted."""
         order_clauses = {
             "newest": "ORDER BY id DESC",
             "priority": (
@@ -390,6 +396,8 @@ class Storage:
         exact_filters: list[tuple[str, object]] = []
         if status is not None:
             exact_filters.append(("status = ?", status))
+        if priority is not None:
+            exact_filters.append(("priority = ?", self._validate_priority(priority)))
         if overdue:
             parsed_as_of = self._parse_iso_date(as_of, field_name="date")
             ref_day = parsed_as_of or datetime.now(timezone.utc).date().isoformat()
@@ -447,9 +455,7 @@ class Storage:
         if priority is _UNSET:
             new_priority = existing.priority
         else:
-            if priority not in {"low", "medium", "high"}:
-                raise ValueError(f"Invalid priority: {priority}")
-            new_priority = str(priority)
+            new_priority = self._validate_priority(str(priority))
 
         new_tags, tags_str = self._resolve_tags_update(tags, existing.tags)
 
@@ -636,6 +642,57 @@ class Storage:
     def delete_session(self, session_id: int) -> bool:
         """Delete a focus session by ID. Returns True if removed."""
         return self._delete_by_id("focus_sessions", session_id)
+
+    def update_session(
+        self,
+        session_id: int,
+        *,
+        label: str | Any = _UNSET,
+        duration_minutes: int | Any = _UNSET,
+        task_id: int | None | Any = _UNSET,
+    ) -> FocusSession | None:
+        """Update label, duration, or linked task on an existing focus session."""
+        existing = self.get_session(session_id)
+        if existing is None:
+            return None
+
+        new_label = self._resolve_required_str(label, existing.label, "Session label")
+
+        if duration_minutes is _UNSET:
+            new_duration = existing.duration_minutes
+        else:
+            if isinstance(duration_minutes, bool) or not isinstance(duration_minutes, int):
+                raise ValueError("Duration must be a positive number of minutes.")
+            if duration_minutes <= 0:
+                raise ValueError("Duration must be a positive number of minutes.")
+            new_duration = duration_minutes
+
+        if task_id is _UNSET:
+            new_task_id = existing.task_id
+        elif task_id is None:
+            new_task_id = None
+        else:
+            if isinstance(task_id, bool) or not isinstance(task_id, int):
+                raise ValueError("Task ID must be an integer or null.")
+            if self.get_task(task_id) is None:
+                raise ValueError(f"Task #{task_id} not found.")
+            new_task_id = task_id
+
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE focus_sessions SET label = ?, duration_minutes = ?, task_id = ? WHERE id = ?",
+                (new_label, new_duration, new_task_id, session_id),
+            )
+
+        return FocusSession(
+            id=existing.id,
+            label=new_label,
+            duration_minutes=new_duration,
+            started_at=existing.started_at,
+            status=existing.status,
+            ended_at=existing.ended_at,
+            task_id=new_task_id,
+        )
 
     @staticmethod
     def _row_to_note(row: sqlite3.Row) -> Note:

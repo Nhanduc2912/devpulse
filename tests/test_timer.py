@@ -77,6 +77,31 @@ class StorageTimerTests(unittest.TestCase):
         self.assertFalse(self.storage.delete_session(s2.id))
         self.assertEqual([s.id for s in self.storage.list_sessions()], [s1.id])
 
+    def test_update_session_and_validation(self) -> None:
+        task = self.storage.add_task("Backend task")
+        session = self.storage.log_session("Initial sprint", duration_minutes=20)
+
+        updated = self.storage.update_session(
+            session.id, label="Refined sprint", duration_minutes=35, task_id=task.id
+        )
+        self.assertIsNotNone(updated)
+        assert updated is not None
+        self.assertEqual(updated.label, "Refined sprint")
+        self.assertEqual(updated.duration_minutes, 35)
+        self.assertEqual(updated.task_id, task.id)
+
+        unlinked = self.storage.update_session(session.id, task_id=None)
+        assert unlinked is not None
+        self.assertIsNone(unlinked.task_id)
+
+        self.assertIsNone(self.storage.update_session(9999, label="Missing"))
+        with self.assertRaises(ValueError):
+            self.storage.update_session(session.id, label="   ")
+        with self.assertRaises(ValueError):
+            self.storage.update_session(session.id, duration_minutes=0)
+        with self.assertRaises(ValueError):
+            self.storage.update_session(session.id, task_id=9999)
+
 
 if __name__ == "__main__":
     unittest.main()

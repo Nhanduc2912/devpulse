@@ -216,6 +216,20 @@ class StorageTaskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.count_tags("habits")
 
+    def test_filter_tasks_by_priority(self) -> None:
+        self.storage.add_task("Low task", priority="low")
+        self.storage.add_task("High task", priority="high")
+        self.storage.add_task("Medium task", priority="medium")
+
+        high = self.storage.list_tasks(priority="high")
+        self.assertEqual([t.title for t in high], ["High task"])
+
+        low = self.storage.list_tasks(priority="low", status="todo")
+        self.assertEqual([t.title for t in low], ["Low task"])
+
+        with self.assertRaises(ValueError):
+            self.storage.list_tasks(priority="urgent")
+
 
 if __name__ == "__main__":
     unittest.main()
