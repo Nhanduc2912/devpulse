@@ -102,6 +102,16 @@ class ServerApiTests(unittest.TestCase):
         status, bad_focus = self._request_json("/api/stats/focus-by-task?days=0")
         self.assertEqual(status, 400)
 
+        status, priorities = self._request_json("/api/stats/priorities")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(priorities["items"]), 3)
+        self.assertEqual(priorities["items"][0]["priority"], "high")
+        self.assertEqual(priorities["items"][0]["done"], 1)
+
+        status, bad_prio = self._request_json("/api/stats/priorities?as_of=bad-date")
+        self.assertEqual(status, 400)
+        self.assertIn("active_day_streak", summary)
+
     def test_task_crud_and_filtering_endpoints(self) -> None:
         status, created = self._request_json(
             "/api/tasks",

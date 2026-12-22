@@ -15,6 +15,7 @@ from devpulse.analytics import (
     build_dashboard_summary,
     compute_daily_stats,
     compute_focus_by_task,
+    compute_priority_breakdown,
     compute_trend_stats,
     compute_weekly_stats,
 )
@@ -347,6 +348,17 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 items = compute_focus_by_task(
                     self.storage, days=days, end_date=end_date
                 )
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"items": [item.to_dict() for item in items]},
+                )
+                return
+
+            if path == "/api/stats/priorities":
+                as_of = self._first_param(query, "as_of") or self._first_param(
+                    query, "date"
+                )
+                items = compute_priority_breakdown(self.storage, as_of=as_of)
                 self._send_json(
                     HTTPStatus.OK,
                     {"items": [item.to_dict() for item in items]},
