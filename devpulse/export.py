@@ -8,9 +8,9 @@ import json
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
-from devpulse.analytics import DailyStats, TrendStats, WeeklyStats
+from devpulse.analytics import DailyStats, TaskFocusSummary, TrendStats, WeeklyStats
 from devpulse.storage import Storage
 
 SUPPORTED_FORMATS = ("json", "csv", "md")
@@ -131,9 +131,10 @@ def _snapshot_to_markdown(payload: dict[str, Any]) -> str:
         if not sessions:
             lines.append("- _None_")
         for session in sessions:
+            task_note = f" [task #{session['task_id']}]" if session.get("task_id") else ""
             lines.append(
                 f"- #{session['id']} [{session['status']}] {session['label']} "
-                f"({session['duration_minutes']}m)"
+                f"({session['duration_minutes']}m){task_note}"
             )
         lines.append("")
 
@@ -155,7 +156,10 @@ def _snapshot_to_markdown(payload: dict[str, Any]) -> str:
         if not snippets:
             lines.append("- _None_")
         for snippet in snippets:
-            lines.append(f"### #{snippet['id']} {snippet['title']} ({snippet['language']})")
+            tags = f" [{', '.join(snippet['tags'])}]" if snippet.get("tags") else ""
+            lines.append(
+                f"### #{snippet['id']} {snippet['title']} ({snippet['language']}){tags}"
+            )
             lines.append(f"```{snippet['language']}")
             lines.append(snippet["code"])
             lines.append("```")
@@ -266,6 +270,46 @@ def export_stats(
         ]
         if extra is not None:
             lines.append(extra)
+        content = "\n".join(lines) + "\n"
+
+    return _write_if_requested(content, output_path)
+
+
+def export_focus_summary(
+    items: Sequence[TaskFocusSummary],
+    fmt: str = "json",
+    output_path: Path | None = None,
+) -> str:
+    """Export per-task focus breakdown in json, csv, or md format."""
+    if fmt not in SUPPORTED_FORMATS:
+        raise ValueError(f"Unsupported export format: {fmt}")
+    if fmt == "json":
+        content = (
+            json.dumps({"items": [item.to_dict() for item in items]}, indent=2) + "\n"
+        )
+    elif fmt == "csv":
+        buf = io.StringIO()
+        writer = csv.writer(buf, lineterminator="\n")
+        writer.writerow(["task_id", "title", "sessions", "minutes"])
+        for item in items:
+            writer.writerow(
+                [
+                    item.task_id if item.task_id is not None else "",
+                    item.title,
+                    item.sessions,
+                    item.minutes,
+                ]
+            )
+        content = buf.getvalue()
+    else:
+        lines = ["# Focus Time by Task", ""]
+        if not items:
+            lines.append("- _None_")
+        for item in items:
+            prefix = f"#{item.task_id} " if item.task_id is not None else ""
+            lines.append(
+                f"- {prefix}{item.title}: {item.minutes}m ({item.sessions} sessions)"
+            )
         content = "\n".join(lines) + "\n"
 
     return _write_if_requested(content, output_path)

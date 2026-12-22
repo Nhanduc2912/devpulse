@@ -22,6 +22,7 @@ from devpulse.config import Config
 from devpulse.export import (
     SUPPORTED_ENTITIES,
     SUPPORTED_FORMATS,
+    export_focus_summary,
     export_snapshot,
     export_stats,
 )
@@ -454,6 +455,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--table",
         action="store_true",
         help="Render focus breakdown as an aligned table.",
+    )
+    stats_focus.add_argument(
+        "--format",
+        choices=list(SUPPORTED_FORMATS),
+        default=None,
+        help="Optional structured export format (json, csv, md).",
+    )
+    stats_focus.add_argument(
+        "--output",
+        default=None,
+        help="Optional output file path (used with --format).",
     )
 
     stats_priorities = stats_sub.add_parser(
@@ -1225,6 +1237,16 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             items = compute_focus_by_task(
                 storage, days=args.days, end_date=args.end_date
             )
+            if args.format is not None:
+                output_path = Path(args.output) if args.output else None
+                content = export_focus_summary(
+                    items, fmt=args.format, output_path=output_path
+                )
+                if output_path is not None:
+                    print(f"Exported {args.format} focus stats to {output_path}.")
+                else:
+                    print(content, end="")
+                return 0
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1

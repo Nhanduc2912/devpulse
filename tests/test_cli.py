@@ -449,6 +449,10 @@ class CliTaskTests(unittest.TestCase):
         self.assertIn("Task", out)
         self.assertIn("Minutes", out)
 
+        code, out = self._run_cli("stats", "focus", "--format", "csv")
+        self.assertEqual(code, 0)
+        self.assertIn("task_id,title,sessions,minutes", out)
+
         code, out = self._run_cli("stats", "focus", "--days", "0")
         self.assertEqual(code, 1)
         self.assertIn("Error:", out)

@@ -9,8 +9,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from devpulse.analytics import compute_daily_stats, compute_trend_stats, compute_weekly_stats
-from devpulse.export import export_snapshot, export_stats
+from devpulse.analytics import (
+    compute_daily_stats,
+    compute_focus_by_task,
+    compute_trend_stats,
+    compute_weekly_stats,
+)
+from devpulse.export import export_focus_summary, export_snapshot, export_stats
 from devpulse.storage import Storage
 
 
@@ -19,10 +24,12 @@ class ExportTests(unittest.TestCase):
         self.tmp_dir = tempfile.TemporaryDirectory()
         self.base = Path(self.tmp_dir.name)
         self.storage = Storage(self.base / "export.db")
-        self.storage.add_task("Implement export", priority="high", tags="cli,export")
-        self.storage.log_session("Build exporter", duration_minutes=25)
+        t = self.storage.add_task("Implement export", priority="high", tags="cli,export")
+        self.storage.log_session("Build exporter", duration_minutes=25, task_id=t.id)
         self.storage.add_note("Export design", body="Support JSON, CSV, MD", tags="docs")
-        self.storage.add_snippet("Hello", language="python", code="print('hi')")
+        self.storage.add_snippet(
+            "Hello", language="python", code="print('hi')", tags="cli,demo"
+        )
         h = self.storage.add_habit("Daily code")
         self.storage.check_habit(h.id, on_date="2026-12-18")
 
@@ -46,6 +53,8 @@ class ExportTests(unittest.TestCase):
         md_out = export_snapshot(self.storage, fmt="md")
         self.assertIn("# DevPulse Export", md_out)
         self.assertIn("## Tasks", md_out)
+        self.assertIn("[task #1]", md_out)
+        self.assertIn("(python) [cli, demo]", md_out)
         self.assertIn("```python", md_out)
 
     def test_export_snapshot_filtered_and_to_file(self) -> None:
@@ -83,6 +92,23 @@ class ExportTests(unittest.TestCase):
             export_snapshot(self.storage, fmt="json", entity="unknown")
         with self.assertRaises(ValueError):
             export_stats(daily, fmt="yaml")
+
+    def test_export_focus_summary_formats(self) -> None:
+        items = compute_focus_by_task(self.storage)
+        json_out = json.loads(export_focus_summary(items, fmt="json"))
+        self.assertEqual(len(json_out["items"]), 1)
+        self.assertEqual(json_out["items"][0]["minutes"], 25)
+
+        csv_rows = list(csv.reader(io.StringIO(export_focus_summary(items, fmt="csv"))))
+        self.assertEqual(csv_rows[0], ["task_id", "title", "sessions", "minutes"])
+        self.assertEqual(csv_rows[1][1], "Implement export")
+
+        md_out = export_focus_summary(items, fmt="md")
+        self.assertIn("# Focus Time by Task", md_out)
+        self.assertIn("#1 Implement export: 25m (1 sessions)", md_out)
+
+        with self.assertRaises(ValueError):
+            export_focus_summary(items, fmt="yaml")
 
 
 if __name__ == "__main__":
