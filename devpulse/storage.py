@@ -393,8 +393,9 @@ class Storage:
         overdue: bool = False,
         as_of: str | None = None,
         priority: str | None = None,
+        due_within: int | None = None,
     ) -> list[Task]:
-        """Return tasks filtered by status/priority/tag/search/overdue and sorted."""
+        """Return tasks filtered by status/priority/tag/search/overdue/due_within and sorted."""
         order_clauses = {
             "newest": "ORDER BY id DESC",
             "priority": (
@@ -408,17 +409,34 @@ class Storage:
         }
         if sort_by not in order_clauses:
             raise ValueError(f"Invalid sort order: {sort_by}")
+        if overdue and due_within is not None:
+            raise ValueError("Cannot combine overdue and due_within filters.")
+        if due_within is not None and (
+            isinstance(due_within, bool) or not isinstance(due_within, int) or due_within < 0
+        ):
+            raise ValueError("due_within must be a non-negative integer.")
 
         exact_filters: list[tuple[str, object]] = []
         if status is not None:
             exact_filters.append(("status = ?", status))
         if priority is not None:
             exact_filters.append(("priority = ?", self._validate_priority(priority)))
-        if overdue:
+        if overdue or due_within is not None:
             parsed_as_of = self._parse_iso_date(as_of, field_name="date")
-            ref_day = parsed_as_of or datetime.now(timezone.utc).date().isoformat()
+            ref_date = (
+                date.fromisoformat(parsed_as_of)
+                if parsed_as_of
+                else datetime.now(timezone.utc).date()
+            )
+            ref_day = ref_date.isoformat()
             exact_filters.append(("status != ?", "done"))
-            exact_filters.append(("due_date IS NOT NULL AND due_date < ?", ref_day))
+            if overdue:
+                exact_filters.append(("due_date IS NOT NULL AND due_date < ?", ref_day))
+            else:
+                assert due_within is not None
+                end_day = (ref_date + timedelta(days=due_within)).isoformat()
+                exact_filters.append(("due_date IS NOT NULL AND due_date >= ?", ref_day))
+                exact_filters.append(("due_date <= ?", end_day))
 
         query, params = self._build_filtered_query(
             "SELECT id, title, priority, status, tags, due_date, created_at, completed_at FROM tasks",
@@ -500,6 +518,12 @@ class Storage:
     def delete_task(self, task_id: int) -> bool:
         """Delete a task by ID. Returns True if a row was removed."""
         return self._delete_by_id("tasks", task_id)
+
+    def clear_completed_tasks(self) -> int:
+        """Delete all completed tasks and return the number of rows removed."""
+        with self._connect() as conn:
+            cursor = conn.execute("DELETE FROM tasks WHERE status = 'done'")
+            return int(cursor.rowcount)
 
     @staticmethod
     def _row_to_session(row: sqlite3.Row) -> FocusSession:
@@ -954,6 +978,23 @@ class Storage:
                     for tag in self._deserialize_tags(row["tags"]):
                         counts[tag] = counts.get(tag, 0) + 1
         return sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+
+    def search_workspace(self, query: str) -> dict[str, list[Any]]:
+        """Search tasks, notes, snippets, and habits by case-insensitive substring."""
+        cleaned = self._validate_required_str(query, "Search query")
+        needle = f"%{cleaned.lower()}%"
+        with self._connect() as conn:
+            habit_rows = conn.execute(
+                "SELECT id, name, target_per_week, created_at FROM habits "
+                "WHERE LOWER(name) LIKE ? ORDER BY id ASC",
+                (needle,),
+            ).fetchall()
+        return {
+            "tasks": self.list_tasks(search=cleaned),
+            "notes": self.list_notes(search=cleaned),
+            "snippets": self.list_snippets(search=cleaned),
+            "habits": [self._row_to_habit(row) for row in habit_rows],
+        }
 
     @staticmethod
     def _row_to_habit(row: sqlite3.Row) -> Habit:

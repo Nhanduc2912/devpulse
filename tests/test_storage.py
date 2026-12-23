@@ -230,6 +230,59 @@ class StorageTaskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.list_tasks(priority="urgent")
 
+    def test_list_tasks_due_within_and_validation(self) -> None:
+        self.storage.add_task("Overdue", due_date="2026-12-19")
+        due_today = self.storage.add_task("Due today", due_date="2026-12-20")
+        due_soon = self.storage.add_task("Due in 5d", due_date="2026-12-25")
+        self.storage.add_task("Due later", due_date="2026-12-30")
+        done_soon = self.storage.add_task("Done soon", due_date="2026-12-22")
+        self.storage.complete_task(done_soon.id)
+
+        upcoming = self.storage.list_tasks(due_within=7, as_of="2026-12-20", sort_by="due")
+        self.assertEqual([t.id for t in upcoming], [due_today.id, due_soon.id])
+        self.assertEqual(
+            [t.id for t in self.storage.list_tasks(due_within=0, as_of="2026-12-20")],
+            [due_today.id],
+        )
+
+        with self.assertRaises(ValueError):
+            self.storage.list_tasks(due_within=-1)
+        with self.assertRaises(ValueError):
+            self.storage.list_tasks(overdue=True, due_within=7)
+
+    def test_clear_completed_tasks(self) -> None:
+        t1 = self.storage.add_task("Keep me")
+        t2 = self.storage.add_task("Finish me")
+        t3 = self.storage.add_task("Finish me too")
+        self.storage.complete_task(t2.id)
+        self.storage.complete_task(t3.id)
+
+        removed = self.storage.clear_completed_tasks()
+        self.assertEqual(removed, 2)
+        self.assertEqual([t.id for t in self.storage.list_tasks()], [t1.id])
+        self.assertEqual(self.storage.clear_completed_tasks(), 0)
+
+    def test_search_workspace(self) -> None:
+        self.storage.add_task("Cache invalidation", tags="redis")
+        self.storage.add_task("Unrelated chore")
+        self.storage.add_note("Redis notes", body="Use TTLs", tags="cache")
+        self.storage.add_snippet("Redis client", language="python", code="import redis")
+        self.storage.add_habit("Review cache metrics")
+
+        results = self.storage.search_workspace("redis")
+        self.assertEqual(len(results["tasks"]), 1)
+        self.assertEqual(len(results["notes"]), 1)
+        self.assertEqual(len(results["snippets"]), 1)
+        self.assertEqual(results["habits"], [])
+
+        cache_results = self.storage.search_workspace("CACHE")
+        self.assertEqual(len(cache_results["tasks"]), 1)
+        self.assertEqual(len(cache_results["notes"]), 1)
+        self.assertEqual(len(cache_results["habits"]), 1)
+
+        with self.assertRaises(ValueError):
+            self.storage.search_workspace("   ")
+
 
 if __name__ == "__main__":
     unittest.main()
