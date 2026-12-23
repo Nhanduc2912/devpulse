@@ -98,6 +98,26 @@ class PriorityBreakdown:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class HabitProgress:
+    """Weekly goal adherence and streak progress for a tracked habit."""
+
+    habit_id: int
+    name: str
+    target_per_week: int
+    weekly_checkins: int
+    remaining: int
+    completion_pct: float
+    on_track: bool
+    current_streak: int
+    longest_streak: int
+    checked_today: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize habit progress to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
 def _series_to_dict(stats: WeeklyStats | TrendStats) -> dict[str, Any]:
     payload = asdict(stats)
     payload["days"] = [day.to_dict() for day in stats.days]
@@ -340,6 +360,35 @@ def compute_active_day_streak(
     return streak
 
 
+def compute_habit_progress(
+    storage: Storage, as_of: str | None = None
+) -> list[HabitProgress]:
+    """Compute weekly goal adherence and streak progress for all habits."""
+    resolved_day = _resolve_date(as_of).isoformat()
+    streaks = storage.list_habit_streaks(as_of=resolved_day)
+    results: list[HabitProgress] = []
+    for item in streaks:
+        target = item.habit.target_per_week
+        weekly = item.weekly_checkins
+        remaining = max(0, target - weekly)
+        pct = round(min(100.0, (weekly / target) * 100), 1)
+        results.append(
+            HabitProgress(
+                habit_id=item.habit.id,
+                name=item.habit.name,
+                target_per_week=target,
+                weekly_checkins=weekly,
+                remaining=remaining,
+                completion_pct=pct,
+                on_track=weekly >= target,
+                current_streak=item.current_streak,
+                longest_streak=item.longest_streak,
+                checked_today=item.checked_today,
+            )
+        )
+    return results
+
+
 def build_dashboard_summary(
     storage: Storage, target_date: str | None = None
 ) -> dict[str, Any]:
@@ -357,9 +406,13 @@ def build_dashboard_summary(
         and task.due_date is not None
         and task.due_date < resolved_day
     )
+    due_soon_tasks = len(storage.list_tasks(due_within=7, as_of=resolved_day))
     completion_rate = round((done_tasks / len(tasks)) * 100, 1) if tasks else 0.0
     active_session = storage.get_active_session()
     streaks = storage.list_habit_streaks(as_of=resolved_day)
+    habits_on_track = sum(
+        1 for item in streaks if item.weekly_checkins >= item.habit.target_per_week
+    )
 
     return {
         "date": resolved_day,
@@ -370,10 +423,12 @@ def build_dashboard_summary(
             "tasks_open": open_tasks,
             "tasks_done": done_tasks,
             "tasks_overdue": overdue_tasks,
+            "tasks_due_soon": due_soon_tasks,
             "task_completion_rate": completion_rate,
             "notes": len(storage.list_notes()),
             "snippets": len(storage.list_snippets()),
             "habits": len(streaks),
+            "habits_on_track": habits_on_track,
         },
         "active_session": asdict(active_session) if active_session is not None else None,
         "top_streak": max((s.current_streak for s in streaks), default=0),

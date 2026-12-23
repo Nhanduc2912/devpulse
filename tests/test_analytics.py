@@ -12,6 +12,7 @@ from devpulse.analytics import (
     compute_active_day_streak,
     compute_daily_stats,
     compute_focus_by_task,
+    compute_habit_progress,
     compute_priority_breakdown,
     compute_trend_stats,
     compute_weekly_stats,
@@ -184,6 +185,33 @@ class AnalyticsTests(unittest.TestCase):
         summary = build_dashboard_summary(self.storage, target_date="2026-12-18")
         self.assertEqual(summary["active_day_streak"], 3)
         self.assertGreaterEqual(t_high.id, 1)
+
+    def test_compute_habit_progress_and_due_soon_summary(self) -> None:
+        h1 = self.storage.add_habit("Code daily", target_per_week=2)
+        h2 = self.storage.add_habit("Read docs", target_per_week=5)
+        self.storage.check_habit(h1.id, on_date="2026-12-17")
+        self.storage.check_habit(h1.id, on_date="2026-12-18")
+        self.storage.check_habit(h2.id, on_date="2026-12-18")
+
+        self.storage.add_task("Due soon", due_date="2026-12-22")
+        self.storage.add_task("Due later", due_date="2026-12-30")
+
+        progress = compute_habit_progress(self.storage, as_of="2026-12-18")
+        self.assertEqual(len(progress), 2)
+        self.assertTrue(progress[0].on_track)
+        self.assertEqual(progress[0].remaining, 0)
+        self.assertEqual(progress[0].completion_pct, 100.0)
+        self.assertFalse(progress[1].on_track)
+        self.assertEqual(progress[1].remaining, 4)
+        self.assertEqual(progress[1].completion_pct, 20.0)
+        self.assertEqual(progress[1].to_dict()["name"], "Read docs")
+
+        summary = build_dashboard_summary(self.storage, target_date="2026-12-18")
+        self.assertEqual(summary["counts"]["tasks_due_soon"], 1)
+        self.assertEqual(summary["counts"]["habits_on_track"], 1)
+
+        with self.assertRaises(ValueError):
+            compute_habit_progress(self.storage, as_of="bad-date")
 
 
 if __name__ == "__main__":
