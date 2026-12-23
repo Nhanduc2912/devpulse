@@ -101,6 +101,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Show only overdue open tasks.",
     )
     list_cmd.add_argument(
+        "--due-soon",
+        nargs="?",
+        const=7,
+        type=int,
+        default=None,
+        metavar="DAYS",
+        help="Show open tasks due within DAYS (default: 7).",
+    )
+    list_cmd.add_argument(
         "--table",
         action="store_true",
         help="Render tasks as an aligned table.",
@@ -144,6 +153,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     rm_cmd = task_sub.add_parser("rm", help="Delete a task.")
     rm_cmd.add_argument("task_id", type=int, help="Numeric task ID.")
+
+    task_sub.add_parser("clear-done", help="Delete all completed tasks.")
 
     timer_parser = subparsers.add_parser("timer", help="Manage focus timer sessions.")
     timer_sub = timer_parser.add_subparsers(dest="timer_action", required=True)
@@ -646,14 +657,19 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
         print(f"[{task.id}] Added ({task.priority}): {task.title}{meta}")
         return 0
     if args.task_action == "list":
-        tasks = storage.list_tasks(
-            status=args.status,
-            priority=args.priority,
-            tag=args.tag,
-            search=args.search,
-            sort_by=args.sort,
-            overdue=args.overdue,
-        )
+        try:
+            tasks = storage.list_tasks(
+                status=args.status,
+                priority=args.priority,
+                tag=args.tag,
+                search=args.search,
+                sort_by=args.sort,
+                overdue=args.overdue,
+                due_within=args.due_soon,
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
         if not tasks:
             print("No tasks found.")
             return 0
@@ -750,6 +766,14 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
             return 0
         print(f"Task #{args.task_id} not found.")
         return 1
+    if args.task_action == "clear-done":
+        removed = storage.clear_completed_tasks()
+        if removed == 0:
+            print("No completed tasks to clear.")
+        else:
+            noun = "task" if removed == 1 else "tasks"
+            print(f"Cleared {removed} completed {noun}.")
+        return 0
     return 1
 
 

@@ -76,6 +76,39 @@ class CliTaskTests(unittest.TestCase):
         self.assertIn("Past due item", out)
         self.assertNotIn("Future item", out)
 
+    def test_task_due_soon_and_clear_done(self) -> None:
+        from datetime import datetime, timedelta, timezone
+
+        today = datetime.now(timezone.utc).date()
+        in_two_days = (today + timedelta(days=2)).isoformat()
+        in_twenty_days = (today + timedelta(days=20)).isoformat()
+
+        self._run_cli("task", "add", "Soon task", "--due", in_two_days)
+        self._run_cli("task", "add", "Later task", "--due", in_twenty_days)
+        self._run_cli("task", "add", "Completed task")
+        self._run_cli("task", "done", "3")
+
+        code, out = self._run_cli("task", "list", "--due-soon")
+        self.assertEqual(code, 0)
+        self.assertIn("Soon task", out)
+        self.assertNotIn("Later task", out)
+
+        code, err_out = self._run_cli("task", "list", "--overdue", "--due-soon")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", err_out)
+
+        code, neg_out = self._run_cli("task", "list", "--due-soon", "-1")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", neg_out)
+
+        code, cleared_out = self._run_cli("task", "clear-done")
+        self.assertEqual(code, 0)
+        self.assertIn("Cleared 1 completed task.", cleared_out)
+
+        code, empty_clear = self._run_cli("task", "clear-done")
+        self.assertEqual(code, 0)
+        self.assertIn("No completed tasks to clear.", empty_clear)
+
     def test_task_edit_command(self) -> None:
         self._run_cli(
             "task",
