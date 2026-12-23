@@ -277,13 +277,31 @@ class Storage:
         return tuple(tag for tag in raw.split(",") if tag)
 
     @staticmethod
-    def _resolve_required_str(value: Any, existing: str, field_label: str) -> str:
-        if value is _UNSET:
-            return existing
+    def _validate_required_str(value: Any, field_label: str) -> str:
         cleaned = str(value).strip()
         if not cleaned:
             raise ValueError(f"{field_label} cannot be empty.")
         return cleaned
+
+    @staticmethod
+    def _validate_positive_int(value: Any, message: str) -> int:
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError(message)
+        return value
+
+    @staticmethod
+    def _validate_habit_target(value: Any) -> int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("Target per week must be an integer between 1 and 7.")
+        if value < 1 or value > 7:
+            raise ValueError("Target per week must be between 1 and 7.")
+        return value
+
+    @staticmethod
+    def _resolve_required_str(value: Any, existing: str, field_label: str) -> str:
+        if value is _UNSET:
+            return existing
+        return Storage._validate_required_str(value, field_label)
 
     @staticmethod
     def _resolve_tags_update(
@@ -333,9 +351,7 @@ class Storage:
         due_date: str | None = None,
     ) -> Task:
         """Create and persist a new task."""
-        cleaned = title.strip()
-        if not cleaned:
-            raise ValueError("Task title cannot be empty.")
+        cleaned = self._validate_required_str(title, "Task title")
         self._validate_priority(priority)
         norm_tags, tags_str = self._serialize_tags(tags)
         parsed_due = self._parse_due_date(due_date)
@@ -500,11 +516,10 @@ class Storage:
     def _validate_session_inputs(
         self, label: str, duration_minutes: int, task_id: int | None
     ) -> str:
-        cleaned = label.strip()
-        if not cleaned:
-            raise ValueError("Session label cannot be empty.")
-        if duration_minutes <= 0:
-            raise ValueError("Duration must be a positive number of minutes.")
+        cleaned = self._validate_required_str(label, "Session label")
+        self._validate_positive_int(
+            duration_minutes, "Duration must be a positive number of minutes."
+        )
         if task_id is not None and self.get_task(task_id) is None:
             raise ValueError(f"Task #{task_id} not found.")
         return cleaned
@@ -562,8 +577,10 @@ class Storage:
         active = self.get_active_session()
         if active is None:
             return None
-        if actual_minutes is not None and actual_minutes <= 0:
-            raise ValueError("Duration must be a positive number of minutes.")
+        if actual_minutes is not None:
+            self._validate_positive_int(
+                actual_minutes, "Duration must be a positive number of minutes."
+            )
         duration = actual_minutes if actual_minutes is not None else active.duration_minutes
         status = "completed" if (completed or actual_minutes is not None) else "stopped"
         ended_at = self._now_iso()
@@ -661,11 +678,9 @@ class Storage:
         if duration_minutes is _UNSET:
             new_duration = existing.duration_minutes
         else:
-            if isinstance(duration_minutes, bool) or not isinstance(duration_minutes, int):
-                raise ValueError("Duration must be a positive number of minutes.")
-            if duration_minutes <= 0:
-                raise ValueError("Duration must be a positive number of minutes.")
-            new_duration = duration_minutes
+            new_duration = self._validate_positive_int(
+                duration_minutes, "Duration must be a positive number of minutes."
+            )
 
         if task_id is _UNSET:
             new_task_id = existing.task_id
@@ -708,9 +723,7 @@ class Storage:
         self, title: str, body: str = "", tags: Iterable[str] | str = ()
     ) -> Note:
         """Create and persist a quick note or journal entry."""
-        cleaned_title = title.strip()
-        if not cleaned_title:
-            raise ValueError("Note title cannot be empty.")
+        cleaned_title = self._validate_required_str(title, "Note title")
         cleaned_body = body.strip()
         norm_tags, tags_str = self._serialize_tags(tags)
         created_at = self._now_iso()
@@ -807,14 +820,9 @@ class Storage:
         tags: Iterable[str] | str = (),
     ) -> Snippet:
         """Create and persist a code snippet."""
-        cleaned_title = title.strip()
-        if not cleaned_title:
-            raise ValueError("Snippet title cannot be empty.")
-        cleaned_lang = language.strip().lower()
-        if not cleaned_lang:
-            raise ValueError("Snippet language cannot be empty.")
-        if not code.strip():
-            raise ValueError("Snippet code cannot be empty.")
+        cleaned_title = self._validate_required_str(title, "Snippet title")
+        cleaned_lang = self._validate_required_str(language, "Snippet language").lower()
+        self._validate_required_str(code, "Snippet code")
         norm_tags, tags_str = self._serialize_tags(tags)
         created_at = self._now_iso()
         with self._connect() as conn:
@@ -891,16 +899,13 @@ class Storage:
         if language is _UNSET:
             new_lang = existing.language
         else:
-            new_lang = str(language).strip().lower()
-            if not new_lang:
-                raise ValueError("Snippet language cannot be empty.")
+            new_lang = self._validate_required_str(language, "Snippet language").lower()
 
         if code is _UNSET:
             new_code = existing.code
         else:
             new_code = str(code)
-            if not new_code.strip():
-                raise ValueError("Snippet code cannot be empty.")
+            self._validate_required_str(new_code, "Snippet code")
 
         new_tags, tags_str = self._resolve_tags_update(tags, existing.tags)
 
@@ -970,17 +975,14 @@ class Storage:
 
     def add_habit(self, name: str, target_per_week: int = 7) -> Habit:
         """Create and persist a tracked habit."""
-        cleaned = name.strip()
-        if not cleaned:
-            raise ValueError("Habit name cannot be empty.")
-        if target_per_week < 1 or target_per_week > 7:
-            raise ValueError("Target per week must be between 1 and 7.")
+        cleaned = self._validate_required_str(name, "Habit name")
+        validated_target = self._validate_habit_target(target_per_week)
         created_at = self._now_iso()
         try:
             with self._connect() as conn:
                 cursor = conn.execute(
                     "INSERT INTO habits (name, target_per_week, created_at) VALUES (?, ?, ?)",
-                    (cleaned, target_per_week, created_at),
+                    (cleaned, validated_target, created_at),
                 )
                 habit_id = int(cursor.lastrowid)
         except sqlite3.IntegrityError as exc:
@@ -988,7 +990,7 @@ class Storage:
         return Habit(
             id=habit_id,
             name=cleaned,
-            target_per_week=target_per_week,
+            target_per_week=validated_target,
             created_at=created_at,
         )
 
@@ -1030,11 +1032,7 @@ class Storage:
         if target_per_week is _UNSET:
             new_target = existing.target_per_week
         else:
-            if isinstance(target_per_week, bool) or not isinstance(target_per_week, int):
-                raise ValueError("Target per week must be an integer between 1 and 7.")
-            if target_per_week < 1 or target_per_week > 7:
-                raise ValueError("Target per week must be between 1 and 7.")
-            new_target = target_per_week
+            new_target = self._validate_habit_target(target_per_week)
 
         try:
             with self._connect() as conn:
