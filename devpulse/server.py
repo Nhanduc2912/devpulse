@@ -165,6 +165,14 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             raise ValueError(f"Query parameter '{key}' must be an integer.") from exc
 
     @staticmethod
+    def _optional_int_param(
+        query: dict[str, list[str]], key: str
+    ) -> int | None:
+        if DevPulseRequestHandler._first_param(query, key) is None:
+            return None
+        return DevPulseRequestHandler._parse_int_param(query, key, 0)
+
+    @staticmethod
     def _parse_bool_param(
         query: dict[str, list[str]], key: str, default: bool = False
     ) -> bool:
@@ -277,6 +285,106 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             "last_checked_date": item.last_checked_date,
         }
 
+    def _handle_stats_get(
+        self, path: str, query: dict[str, list[str]]
+    ) -> bool:
+        if path == "/api/stats/daily":
+            target_date = self._first_param(query, "date")
+            self._send_json(
+                HTTPStatus.OK,
+                compute_daily_stats(self.storage, target_date=target_date).to_dict(),
+            )
+            return True
+
+        end_or_date = self._first_param(query, "end_date") or self._first_param(
+            query, "date"
+        )
+        as_of_or_date = self._first_param(query, "as_of") or self._first_param(
+            query, "date"
+        )
+
+        if path == "/api/stats/weekly":
+            self._send_json(
+                HTTPStatus.OK,
+                compute_weekly_stats(self.storage, end_date=end_or_date).to_dict(),
+            )
+            return True
+
+        if path == "/api/stats/trends":
+            days = self._parse_int_param(query, "days", 14)
+            self._send_json(
+                HTTPStatus.OK,
+                compute_trend_stats(
+                    self.storage, days=days, end_date=end_or_date
+                ).to_dict(),
+            )
+            return True
+
+        if path == "/api/stats/focus-by-task":
+            days = self._optional_int_param(query, "days")
+            items = compute_focus_by_task(
+                self.storage, days=days, end_date=end_or_date
+            )
+            self._send_json(
+                HTTPStatus.OK, {"items": [item.to_dict() for item in items]}
+            )
+            return True
+
+        if path == "/api/stats/priorities":
+            items = compute_priority_breakdown(self.storage, as_of=as_of_or_date)
+            self._send_json(
+                HTTPStatus.OK, {"items": [item.to_dict() for item in items]}
+            )
+            return True
+
+        if path == "/api/stats/habits":
+            items = compute_habit_progress(self.storage, as_of=as_of_or_date)
+            self._send_json(
+                HTTPStatus.OK, {"items": [item.to_dict() for item in items]}
+            )
+            return True
+
+        return False
+
+    def _handle_single_resource_get(
+        self, path: str, query: dict[str, list[str]]
+    ) -> bool:
+        habit_match = self._parse_resource_path(path, "habits")
+        if habit_match is not None and habit_match[1] is None:
+            habit_id = habit_match[0]
+            if self.storage.get_habit(habit_id) is None:
+                self._send_error_json(
+                    HTTPStatus.NOT_FOUND, f"Habit #{habit_id} not found."
+                )
+                return True
+            as_of = self._first_param(query, "as_of")
+            streak = self.storage.get_habit_streak(habit_id, as_of=as_of)
+            self._send_json(
+                HTTPStatus.OK, {"habit": self._serialize_habit_streak(streak)}
+            )
+            return True
+
+        single_routes = (
+            ("tasks", "task", "Task", self.storage.get_task),
+            ("timer", "session", "Focus session", self.storage.get_session),
+            ("notes", "note", "Note", self.storage.get_note),
+            ("snippets", "snippet", "Snippet", self.storage.get_snippet),
+        )
+        for resource, key, label, getter in single_routes:
+            item_match = self._parse_resource_path(path, resource)
+            if item_match is not None and item_match[1] is None:
+                item_id = item_match[0]
+                item = getter(item_id)
+                if item is None:
+                    self._send_error_json(
+                        HTTPStatus.NOT_FOUND, f"{label} #{item_id} not found."
+                    )
+                    return True
+                self._send_json(HTTPStatus.OK, {key: asdict(item)})
+                return True
+
+        return False
+
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         path = parsed.path
@@ -314,67 +422,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
-            if path == "/api/stats/daily":
-                target_date = self._first_param(query, "date")
-                stats = compute_daily_stats(self.storage, target_date=target_date)
-                self._send_json(HTTPStatus.OK, stats.to_dict())
-                return
-
-            if path == "/api/stats/weekly":
-                end_date = self._first_param(query, "end_date") or self._first_param(
-                    query, "date"
-                )
-                stats = compute_weekly_stats(self.storage, end_date=end_date)
-                self._send_json(HTTPStatus.OK, stats.to_dict())
-                return
-
-            if path == "/api/stats/trends":
-                days = self._parse_int_param(query, "days", 14)
-                end_date = self._first_param(query, "end_date") or self._first_param(
-                    query, "date"
-                )
-                trends = compute_trend_stats(self.storage, days=days, end_date=end_date)
-                self._send_json(HTTPStatus.OK, trends.to_dict())
-                return
-
-            if path == "/api/stats/focus-by-task":
-                days = (
-                    self._parse_int_param(query, "days", 0)
-                    if self._first_param(query, "days") is not None
-                    else None
-                )
-                end_date = self._first_param(query, "end_date") or self._first_param(
-                    query, "date"
-                )
-                items = compute_focus_by_task(
-                    self.storage, days=days, end_date=end_date
-                )
-                self._send_json(
-                    HTTPStatus.OK,
-                    {"items": [item.to_dict() for item in items]},
-                )
-                return
-
-            if path == "/api/stats/priorities":
-                as_of = self._first_param(query, "as_of") or self._first_param(
-                    query, "date"
-                )
-                items = compute_priority_breakdown(self.storage, as_of=as_of)
-                self._send_json(
-                    HTTPStatus.OK,
-                    {"items": [item.to_dict() for item in items]},
-                )
-                return
-
-            if path == "/api/stats/habits":
-                as_of = self._first_param(query, "as_of") or self._first_param(
-                    query, "date"
-                )
-                items = compute_habit_progress(self.storage, as_of=as_of)
-                self._send_json(
-                    HTTPStatus.OK,
-                    {"items": [item.to_dict() for item in items]},
-                )
+            if self._handle_stats_get(path, query):
                 return
 
             if path == "/api/search":
@@ -393,11 +441,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/tasks":
-                due_within = (
-                    self._parse_int_param(query, "due_within", 0)
-                    if self._first_param(query, "due_within") is not None
-                    else None
-                )
+                due_within = self._optional_int_param(query, "due_within")
                 tasks = self.storage.list_tasks(
                     status=self._first_param(query, "status"),
                     priority=self._first_param(query, "priority"),
@@ -414,33 +458,12 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
-            if path == "/api/tasks/clear-done":
-                self._drain_request_body()
-                deleted = self.storage.clear_completed_tasks()
-                self._send_json(HTTPStatus.OK, {"deleted": deleted})
-                return
-
-            task_match = self._parse_resource_path(path, "tasks")
-            if task_match is not None and task_match[1] is None:
-                task = self.storage.get_task(task_match[0])
-                if task is None:
-                    self._send_error_json(
-                        HTTPStatus.NOT_FOUND, f"Task #{task_match[0]} not found."
-                    )
-                    return
-                self._send_json(HTTPStatus.OK, {"task": asdict(task)})
-                return
-
             if path == "/api/timer":
                 limit = self._parse_int_param(query, "limit", 20)
                 if limit <= 0:
                     raise ValueError("Query parameter 'limit' must be positive.")
                 status_filter = self._first_param(query, "status")
-                task_id_filter = (
-                    self._parse_int_param(query, "task_id", 0)
-                    if self._first_param(query, "task_id") is not None
-                    else None
-                )
+                task_id_filter = self._optional_int_param(query, "task_id")
                 active = self.storage.get_active_session()
                 sessions = self.storage.list_sessions(
                     limit=limit,
@@ -456,39 +479,12 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
-            timer_match = self._parse_resource_path(path, "timer")
-            if timer_match is not None and timer_match[1] is None:
-                session = self.storage.get_session(timer_match[0])
-                if session is None:
-                    self._send_error_json(
-                        HTTPStatus.NOT_FOUND,
-                        f"Focus session #{timer_match[0]} not found.",
-                    )
-                    return
-                self._send_json(HTTPStatus.OK, {"session": asdict(session)})
-                return
-
             if path == "/api/habits":
                 as_of = self._first_param(query, "as_of")
                 streaks = self.storage.list_habit_streaks(as_of=as_of)
                 self._send_json(
                     HTTPStatus.OK,
                     {"habits": [self._serialize_habit_streak(item) for item in streaks]},
-                )
-                return
-
-            habit_match = self._parse_resource_path(path, "habits")
-            if habit_match is not None and habit_match[1] is None:
-                habit_id = habit_match[0]
-                if self.storage.get_habit(habit_id) is None:
-                    self._send_error_json(
-                        HTTPStatus.NOT_FOUND, f"Habit #{habit_id} not found."
-                    )
-                    return
-                as_of = self._first_param(query, "as_of")
-                streak = self.storage.get_habit_streak(habit_id, as_of=as_of)
-                self._send_json(
-                    HTTPStatus.OK, {"habit": self._serialize_habit_streak(streak)}
                 )
                 return
 
@@ -528,21 +524,8 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
-            for resource, key, label, getter in (
-                ("notes", "note", "Note", self.storage.get_note),
-                ("snippets", "snippet", "Snippet", self.storage.get_snippet),
-            ):
-                item_match = self._parse_resource_path(path, resource)
-                if item_match is not None and item_match[1] is None:
-                    item_id = item_match[0]
-                    item = getter(item_id)
-                    if item is None:
-                        self._send_error_json(
-                            HTTPStatus.NOT_FOUND, f"{label} #{item_id} not found."
-                        )
-                        return
-                    self._send_json(HTTPStatus.OK, {key: asdict(item)})
-                    return
+            if self._handle_single_resource_get(path, query):
+                return
 
             if path == "/api/tags":
                 entity = self._first_param(query, "entity") or "all"
