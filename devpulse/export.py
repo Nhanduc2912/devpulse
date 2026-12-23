@@ -10,7 +10,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
-from devpulse.analytics import DailyStats, TaskFocusSummary, TrendStats, WeeklyStats
+from devpulse.analytics import (
+    DailyStats,
+    PriorityBreakdown,
+    TaskFocusSummary,
+    TrendStats,
+    WeeklyStats,
+)
 from devpulse.storage import Storage
 
 SUPPORTED_FORMATS = ("json", "csv", "md")
@@ -179,6 +185,20 @@ def _snapshot_to_markdown(payload: dict[str, Any]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _validate_format(fmt: str) -> None:
+    if fmt not in SUPPORTED_FORMATS:
+        raise ValueError(f"Unsupported export format: {fmt}")
+
+
+def _rows_to_csv(headers: Sequence[str], rows: Iterable[Sequence[object]]) -> str:
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(headers)
+    for row in rows:
+        writer.writerow(row)
+    return buf.getvalue()
+
+
 def _write_if_requested(content: str, output_path: Path | None) -> str:
     if output_path is not None:
         target = Path(output_path)
@@ -194,8 +214,7 @@ def export_snapshot(
     output_path: Path | None = None,
 ) -> str:
     """Export DevPulse records in json, csv, or md format."""
-    if fmt not in SUPPORTED_FORMATS:
-        raise ValueError(f"Unsupported export format: {fmt}")
+    _validate_format(fmt)
     payload = build_snapshot_payload(storage, entity=entity)
     if fmt == "json":
         content = json.dumps(payload, indent=2) + "\n"
@@ -212,14 +231,12 @@ def export_stats(
     output_path: Path | None = None,
 ) -> str:
     """Export daily, weekly, or trend analytics in json, csv, or md format."""
-    if fmt not in SUPPORTED_FORMATS:
-        raise ValueError(f"Unsupported export format: {fmt}")
+    _validate_format(fmt)
     if fmt == "json":
         content = json.dumps(stats.to_dict(), indent=2) + "\n"
     elif fmt == "csv":
-        buf = io.StringIO()
-        writer = csv.writer(buf, lineterminator="\n")
-        writer.writerow(
+        rows = stats.days if isinstance(stats, (WeeklyStats, TrendStats)) else (stats,)
+        content = _rows_to_csv(
             [
                 "date",
                 "tasks_created",
@@ -229,11 +246,8 @@ def export_stats(
                 "notes_created",
                 "snippets_created",
                 "habit_checkins",
-            ]
-        )
-        rows = stats.days if isinstance(stats, (WeeklyStats, TrendStats)) else (stats,)
-        for row in rows:
-            writer.writerow(
+            ],
+            [
                 [
                     row.date,
                     row.tasks_created,
@@ -244,8 +258,9 @@ def export_stats(
                     row.snippets_created,
                     row.habit_checkins,
                 ]
-            )
-        content = buf.getvalue()
+                for row in rows
+            ],
+        )
     else:
         if isinstance(stats, WeeklyStats):
             header = f"# Weekly Stats ({stats.start_date} to {stats.end_date})"
@@ -281,26 +296,24 @@ def export_focus_summary(
     output_path: Path | None = None,
 ) -> str:
     """Export per-task focus breakdown in json, csv, or md format."""
-    if fmt not in SUPPORTED_FORMATS:
-        raise ValueError(f"Unsupported export format: {fmt}")
+    _validate_format(fmt)
     if fmt == "json":
         content = (
             json.dumps({"items": [item.to_dict() for item in items]}, indent=2) + "\n"
         )
     elif fmt == "csv":
-        buf = io.StringIO()
-        writer = csv.writer(buf, lineterminator="\n")
-        writer.writerow(["task_id", "title", "sessions", "minutes"])
-        for item in items:
-            writer.writerow(
+        content = _rows_to_csv(
+            ["task_id", "title", "sessions", "minutes"],
+            [
                 [
                     item.task_id if item.task_id is not None else "",
                     item.title,
                     item.sessions,
                     item.minutes,
                 ]
-            )
-        content = buf.getvalue()
+                for item in items
+            ],
+        )
     else:
         lines = ["# Focus Time by Task", ""]
         if not items:
@@ -309,6 +322,37 @@ def export_focus_summary(
             prefix = f"#{item.task_id} " if item.task_id is not None else ""
             lines.append(
                 f"- {prefix}{item.title}: {item.minutes}m ({item.sessions} sessions)"
+            )
+        content = "\n".join(lines) + "\n"
+
+    return _write_if_requested(content, output_path)
+
+
+def export_priority_breakdown(
+    items: Sequence[PriorityBreakdown],
+    fmt: str = "json",
+    output_path: Path | None = None,
+) -> str:
+    """Export task priority breakdown in json, csv, or md format."""
+    _validate_format(fmt)
+    if fmt == "json":
+        content = (
+            json.dumps({"items": [item.to_dict() for item in items]}, indent=2) + "\n"
+        )
+    elif fmt == "csv":
+        content = _rows_to_csv(
+            ["priority", "open", "done", "overdue", "total"],
+            [
+                [item.priority, item.open, item.done, item.overdue, item.total]
+                for item in items
+            ],
+        )
+    else:
+        lines = ["# Task Priority Breakdown", ""]
+        for item in items:
+            lines.append(
+                f"- {item.priority}: {item.open} open ({item.overdue} overdue), "
+                f"{item.done} done (total: {item.total})"
             )
         content = "\n".join(lines) + "\n"
 

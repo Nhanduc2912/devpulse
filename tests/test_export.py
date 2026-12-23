@@ -12,10 +12,16 @@ from pathlib import Path
 from devpulse.analytics import (
     compute_daily_stats,
     compute_focus_by_task,
+    compute_priority_breakdown,
     compute_trend_stats,
     compute_weekly_stats,
 )
-from devpulse.export import export_focus_summary, export_snapshot, export_stats
+from devpulse.export import (
+    export_focus_summary,
+    export_priority_breakdown,
+    export_snapshot,
+    export_stats,
+)
 from devpulse.storage import Storage
 
 
@@ -109,6 +115,30 @@ class ExportTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             export_focus_summary(items, fmt="yaml")
+
+    def test_export_priority_breakdown_formats(self) -> None:
+        self.storage.complete_task(1)
+        self.storage.add_task("Overdue medium", priority="medium", due_date="2020-01-01")
+        items = compute_priority_breakdown(self.storage, as_of="2026-12-18")
+
+        json_out = json.loads(export_priority_breakdown(items, fmt="json"))
+        self.assertEqual(len(json_out["items"]), 3)
+        self.assertEqual(json_out["items"][0]["priority"], "high")
+        self.assertEqual(json_out["items"][0]["done"], 1)
+
+        csv_rows = list(
+            csv.reader(io.StringIO(export_priority_breakdown(items, fmt="csv")))
+        )
+        self.assertEqual(csv_rows[0], ["priority", "open", "done", "overdue", "total"])
+        self.assertEqual(csv_rows[2][0], "medium")
+        self.assertEqual(csv_rows[2][3], "1")
+
+        md_out = export_priority_breakdown(items, fmt="md")
+        self.assertIn("# Task Priority Breakdown", md_out)
+        self.assertIn("- high: 0 open (0 overdue), 1 done (total: 1)", md_out)
+
+        with self.assertRaises(ValueError):
+            export_priority_breakdown(items, fmt="toml")
 
 
 if __name__ == "__main__":
