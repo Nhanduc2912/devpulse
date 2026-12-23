@@ -99,7 +99,10 @@
       <section aria-labelledby="tasks-heading" class="card panel-tasks">
         <div class="card-header">
           <h2 id="tasks-heading">Tasks</h2>
-          <span id="task-count-badge" class="badge">0</span>
+          <div class="toolbar-controls">
+            <span id="task-count-badge" class="badge">0</span>
+            <button id="clear-done-tasks-btn" type="button" class="btn btn-secondary btn-sm">Clear Done</button>
+          </div>
         </div>
 
         <form id="task-form" class="stack-form" aria-labelledby="tasks-heading">
@@ -144,6 +147,7 @@
                 <option value="">All</option>
                 <option value="todo" selected>Todo</option>
                 <option value="overdue">Overdue</option>
+                <option value="due_soon">Due soon (7d)</option>
                 <option value="done">Done</option>
               </select>
             </div>
@@ -245,6 +249,7 @@
           <label for="vault-search" class="inline-label">Search</label>
           <input id="vault-search" name="vault_search" type="search" placeholder="Search notes &amp; snippets">
           <button id="export-json-btn" type="button" class="btn btn-secondary">Export JSON</button>
+          <button id="export-csv-btn" type="button" class="btn btn-secondary">Export CSV</button>
           <button id="export-md-btn" type="button" class="btn btn-secondary">Export Markdown</button>
         </div>
       </div>

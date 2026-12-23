@@ -572,6 +572,14 @@ textarea:user-invalid {
   overflow-wrap: anywhere;
 }
 
+.habit-progress {
+  display: block;
+  inline-size: 100%;
+  block-size: 0.45rem;
+  margin-block-start: 0.4rem;
+  accent-color: var(--brand);
+}
+
 .code-preview {
   margin: 0.35rem 0 0;
   padding: 0.5rem 0.65rem;

@@ -80,14 +80,16 @@ function renderSummary(summary) {
   const weekly = summary.weekly || {};
 
   const overdueCount = counts.tasks_overdue ?? 0;
+  const dueSoonCount = counts.tasks_due_soon ?? 0;
   const doneCount = counts.tasks_done ?? 0;
   const rate = counts.task_completion_rate ?? 0;
+  const habitsOnTrack = counts.habits_on_track ?? 0;
   $("kpi-tasks-open").textContent = String(counts.tasks_open ?? 0);
-  $("kpi-tasks-done").textContent = `${doneCount} completed (${rate}%) · ${overdueCount} overdue`;
+  $("kpi-tasks-done").textContent = `${doneCount} completed (${rate}%) · ${overdueCount} overdue · ${dueSoonCount} due soon`;
   $("kpi-focus-today").textContent = `${daily.focus_minutes ?? 0}m`;
   $("kpi-focus-week").textContent = `${weekly.focus_minutes ?? 0}m this week`;
   $("kpi-top-streak").textContent = `${summary.top_streak ?? 0}d`;
-  $("kpi-habits-count").textContent = `${counts.habits ?? 0} habits · ${summary.active_day_streak ?? 0}d active streak`;
+  $("kpi-habits-count").textContent = `${habitsOnTrack}/${counts.habits ?? 0} on track · ${summary.active_day_streak ?? 0}d active streak`;
   const vaultTotal = (counts.notes ?? 0) + (counts.snippets ?? 0);
   $("kpi-vault-total").textContent = String(vaultTotal);
   $("kpi-vault-detail").textContent = `${counts.notes ?? 0} notes, ${counts.snippets ?? 0} snippets`;
@@ -247,11 +249,17 @@ function renderHabits(habits) {
   const items = habits.map((habit) => {
     const li = el("li", "item-row");
     const main = el("div", "item-main");
+    const weeklyCheckins = habit.weekly_checkins ?? 0;
     const streakLabel = `${habit.current_streak}d streak (best ${habit.longest_streak}d · ${habit.total_checkins} total)`;
-    const weekLabel = `${habit.weekly_checkins ?? 0}/${habit.target_per_week} this week`;
+    const weekLabel = `${weeklyCheckins}/${habit.target_per_week} this week`;
+    const progress = el("progress", "habit-progress");
+    progress.max = habit.target_per_week;
+    progress.value = Math.min(weeklyCheckins, habit.target_per_week);
+    progress.setAttribute("aria-label", `${habit.name} weekly goal ${weekLabel}`);
     main.append(
       el("p", "item-title", habit.name),
-      el("p", "item-meta", `${streakLabel} · ${weekLabel}`)
+      el("p", "item-meta", `${streakLabel} · ${weekLabel}`),
+      progress
     );
 
     const actions = el("div", "button-row");
@@ -547,6 +555,8 @@ async function loadTasks() {
   const sort = $("task-sort").value;
   if (status === "overdue") {
     params.set("overdue", "true");
+  } else if (status === "due_soon") {
+    params.set("due_within", "7");
   } else if (status) {
     params.set("status", status);
   }
@@ -638,6 +648,21 @@ function wireEvents() {
       setFeedback(err.message, true);
     } finally {
       submitBtn.disabled = false;
+    }
+  });
+
+  $("clear-done-tasks-btn").addEventListener("click", async () => {
+    try {
+      const result = await apiRequest("/api/tasks/clear-done", { method: "POST" });
+      const deleted = result.deleted ?? 0;
+      setFeedback(
+        deleted === 0
+          ? "No completed tasks to clear."
+          : `Cleared ${deleted} completed ${deleted === 1 ? "task" : "tasks"}.`
+      );
+      await refreshWorkspace();
+    } catch (err) {
+      setFeedback(err.message, true);
     }
   });
 
@@ -780,6 +805,10 @@ function wireEvents() {
 
   $("export-json-btn").addEventListener("click", () => {
     window.location.assign("/api/export?format=json");
+  });
+
+  $("export-csv-btn").addEventListener("click", () => {
+    window.location.assign("/api/export?format=csv");
   });
 
   $("export-md-btn").addEventListener("click", () => {
