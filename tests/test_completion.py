@@ -24,17 +24,22 @@ class CompletionTests(unittest.TestCase):
             "serve",
             "summary",
             "tags",
+            "search",
         ):
             self.assertIn(cmd, subcommands)
         self.assertIn("streak", subcommands["habit"])
         self.assertIn("edit", subcommands["habit"])
         self.assertIn("show", subcommands["task"])
+        self.assertIn("clear-done", subcommands["task"])
         self.assertIn("--priority", options["task:list"])
+        self.assertIn("--due-soon", options["task:list"])
         self.assertIn("edit", subcommands["timer"])
         self.assertIn("trends", subcommands["stats"])
         self.assertIn("weekly", subcommands["stats"])
         self.assertIn("focus", subcommands["stats"])
         self.assertIn("priorities", subcommands["stats"])
+        self.assertIn("habits", subcommands["stats"])
+        self.assertIn("--format", options["stats:priorities"])
         self.assertIn("--format", options["export"])
         self.assertIn("--port", options["serve"])
         self.assertIn("--host", options["serve"])
@@ -42,6 +47,7 @@ class CompletionTests(unittest.TestCase):
         self.assertIn("--json", options["summary"])
         self.assertIn("--entity", options["tags"])
         self.assertIn("--table", options["tags"])
+        self.assertIn("--json", options["search"])
 
     def test_generate_completion_for_supported_shells(self) -> None:
         parser = build_parser()

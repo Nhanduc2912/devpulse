@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import asdict
 import json
 import webbrowser
 from pathlib import Path
@@ -13,6 +14,7 @@ from devpulse.analytics import (
     build_dashboard_summary,
     compute_daily_stats,
     compute_focus_by_task,
+    compute_habit_progress,
     compute_priority_breakdown,
     compute_trend_stats,
     compute_weekly_stats,
@@ -23,6 +25,7 @@ from devpulse.export import (
     SUPPORTED_ENTITIES,
     SUPPORTED_FORMATS,
     export_focus_summary,
+    export_priority_breakdown,
     export_snapshot,
     export_stats,
 )
@@ -492,6 +495,31 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Render priority breakdown as an aligned table.",
     )
+    stats_priorities.add_argument(
+        "--format",
+        choices=list(SUPPORTED_FORMATS),
+        default=None,
+        help="Optional structured export format (json, csv, md).",
+    )
+    stats_priorities.add_argument(
+        "--output",
+        default=None,
+        help="Optional output file path (used with --format).",
+    )
+
+    stats_habits = stats_sub.add_parser(
+        "habits", help="Show weekly goal progress for tracked habits."
+    )
+    stats_habits.add_argument(
+        "--as-of",
+        default=None,
+        help="Optional reference date in YYYY-MM-DD format (default: today UTC).",
+    )
+    stats_habits.add_argument(
+        "--table",
+        action="store_true",
+        help="Render habit progress as an aligned table.",
+    )
 
     stats_export = stats_sub.add_parser("export", help="Export daily, weekly, or trend stats.")
     stats_export.add_argument(
@@ -601,6 +629,21 @@ def build_parser() -> argparse.ArgumentParser:
         "--table",
         action="store_true",
         help="Render tag counts as an aligned table.",
+    )
+
+    search_parser = subparsers.add_parser(
+        "search", help="Search across tasks, notes, snippets, and habits."
+    )
+    search_parser.add_argument("query", help="Search query string.")
+    search_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Print search results as JSON.",
+    )
+    search_parser.add_argument(
+        "--table",
+        action="store_true",
+        help="Render matching items as an aligned table.",
     )
 
     return parser
@@ -1296,6 +1339,16 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
     if args.stats_action == "priorities":
         try:
             items = compute_priority_breakdown(storage, as_of=args.as_of)
+            if args.format is not None:
+                output_path = Path(args.output) if args.output else None
+                content = export_priority_breakdown(
+                    items, fmt=args.format, output_path=output_path
+                )
+                if output_path is not None:
+                    print(f"Exported {args.format} priority stats to {output_path}.")
+                else:
+                    print(content, end="")
+                return 0
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
@@ -1310,6 +1363,39 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             print(
                 f"{item.priority}: {item.open} open ({item.overdue} overdue), "
                 f"{item.done} done (total: {item.total})"
+            )
+        return 0
+    if args.stats_action == "habits":
+        try:
+            items = compute_habit_progress(storage, as_of=args.as_of)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        if not items:
+            print("No habits found.")
+            return 0
+        if args.table:
+            rows = [
+                [
+                    item.habit_id,
+                    item.name,
+                    f"{item.weekly_checkins}/{item.target_per_week}",
+                    f"{item.completion_pct}%",
+                    "on-track" if item.on_track else f"{item.remaining} left",
+                    f"{item.current_streak}d",
+                ]
+                for item in items
+            ]
+            _print_table(
+                ["ID", "Habit", "Week", "Progress", "Status", "Streak"], rows
+            )
+            return 0
+        for item in items:
+            status_text = "on-track" if item.on_track else f"{item.remaining} left"
+            print(
+                f"#{item.habit_id} {item.name}: "
+                f"{item.weekly_checkins}/{item.target_per_week} "
+                f"({item.completion_pct}%, {status_text}) [streak: {item.current_streak}d]"
             )
         return 0
     if args.stats_action == "export":
@@ -1428,6 +1514,45 @@ def _handle_tags(args: argparse.Namespace, storage: Storage) -> int:
     )
 
 
+def _handle_search(args: argparse.Namespace, storage: Storage) -> int:
+    try:
+        results = storage.search_workspace(args.query)
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+
+    if args.json:
+        payload = {
+            "query": args.query.strip(),
+            "tasks": [asdict(t) for t in results["tasks"]],
+            "notes": [asdict(n) for n in results["notes"]],
+            "snippets": [asdict(s) for s in results["snippets"]],
+            "habits": [asdict(h) for h in results["habits"]],
+        }
+        print(json.dumps(payload, indent=2))
+        return 0
+
+    rows: list[list[object]] = []
+    for task in results["tasks"]:
+        rows.append(["task", task.id, task.title, f"{task.status} ({task.priority})"])
+    for note in results["notes"]:
+        rows.append(["note", note.id, note.title, ", ".join(note.tags) or "-"])
+    for snippet in results["snippets"]:
+        rows.append(["snippet", snippet.id, snippet.title, snippet.language])
+    for habit in results["habits"]:
+        rows.append(["habit", habit.id, habit.name, f"{habit.target_per_week}/week"])
+
+    if not rows:
+        print("No matching items found.")
+        return 0
+    if args.table:
+        _print_table(["Type", "ID", "Title", "Details"], rows)
+        return 0
+    for kind, item_id, title, details in rows:
+        print(f"[{kind}] #{item_id} {title} ({details})")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entry point."""
     parser = build_parser()
@@ -1449,6 +1574,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "serve": _handle_serve,
         "summary": _handle_summary,
         "tags": _handle_tags,
+        "search": _handle_search,
     }
     handler = handlers.get(args.command)
     return handler(args, storage) if handler is not None else 1

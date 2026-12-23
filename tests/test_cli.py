@@ -503,6 +503,23 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Error:", out)
 
+        code, prio_csv = self._run_cli("stats", "priorities", "--format", "csv")
+        self.assertEqual(code, 0)
+        self.assertIn("priority,open,done,overdue,total", prio_csv)
+
+        code, habits_out = self._run_cli("stats", "habits")
+        self.assertEqual(code, 0)
+        self.assertIn("Daily coding: 1/7", habits_out)
+
+        code, habits_table = self._run_cli("stats", "habits", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("ID | Habit", habits_table)
+        self.assertIn("Progress", habits_table)
+
+        code, bad_habits = self._run_cli("stats", "habits", "--as-of", "invalid")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_habits)
+
     def test_export_cli_workflow(self) -> None:
         self._run_cli("task", "add", "Exportable task", "--priority", "high")
         self._run_cli("habit", "add", "Daily review")
@@ -626,6 +643,37 @@ class CliTaskTests(unittest.TestCase):
         self.assertIn("Tag", table_out)
         self.assertIn("docs", table_out)
         self.assertNotIn("backend", table_out)
+
+    def test_search_cli_command(self) -> None:
+        self._run_cli("task", "add", "Cache layer", "--tags", "redis")
+        self._run_cli("note", "add", "Redis tuning", "--body", "Eviction policy")
+        self._run_cli("snippet", "add", "Redis ping", "--lang", "python", "--code", "r.ping()")
+        self._run_cli("habit", "add", "Review redis logs")
+
+        code, out = self._run_cli("search", "redis")
+        self.assertEqual(code, 0)
+        self.assertIn("[task] #1 Cache layer", out)
+        self.assertIn("[note] #1 Redis tuning", out)
+        self.assertIn("[snippet] #1 Redis ping", out)
+        self.assertIn("[habit] #1 Review redis logs", out)
+
+        code, table_out = self._run_cli("search", "redis", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Type", table_out)
+        self.assertIn("Details", table_out)
+
+        code, json_out = self._run_cli("search", "redis", "--json")
+        self.assertEqual(code, 0)
+        self.assertIn('"query": "redis"', json_out)
+        self.assertIn('"habits":', json_out)
+
+        code, empty_out = self._run_cli("search", "nonexistent-needle")
+        self.assertEqual(code, 0)
+        self.assertIn("No matching items found.", empty_out)
+
+        code, err_out = self._run_cli("search", "   ")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", err_out)
 
 
 if __name__ == "__main__":
