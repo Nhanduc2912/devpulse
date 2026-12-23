@@ -15,6 +15,7 @@ from devpulse.analytics import (
     build_dashboard_summary,
     compute_daily_stats,
     compute_focus_by_task,
+    compute_habit_progress,
     compute_priority_breakdown,
     compute_trend_stats,
     compute_weekly_stats,
@@ -365,7 +366,38 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if path == "/api/stats/habits":
+                as_of = self._first_param(query, "as_of") or self._first_param(
+                    query, "date"
+                )
+                items = compute_habit_progress(self.storage, as_of=as_of)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"items": [item.to_dict() for item in items]},
+                )
+                return
+
+            if path == "/api/search":
+                q = self._first_param(query, "q") or ""
+                results = self.storage.search_workspace(q)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "query": q,
+                        "tasks": [asdict(t) for t in results["tasks"]],
+                        "notes": [asdict(n) for n in results["notes"]],
+                        "snippets": [asdict(s) for s in results["snippets"]],
+                        "habits": [asdict(h) for h in results["habits"]],
+                    },
+                )
+                return
+
             if path == "/api/tasks":
+                due_within = (
+                    self._parse_int_param(query, "due_within", 0)
+                    if self._first_param(query, "due_within") is not None
+                    else None
+                )
                 tasks = self.storage.list_tasks(
                     status=self._first_param(query, "status"),
                     priority=self._first_param(query, "priority"),
@@ -374,11 +406,18 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     sort_by=self._first_param(query, "sort") or "newest",
                     overdue=self._parse_bool_param(query, "overdue", False),
                     as_of=self._first_param(query, "as_of"),
+                    due_within=due_within,
                 )
                 self._send_json(
                     HTTPStatus.OK,
                     {"tasks": [asdict(task) for task in tasks]},
                 )
+                return
+
+            if path == "/api/tasks/clear-done":
+                self._drain_request_body()
+                deleted = self.storage.clear_completed_tasks()
+                self._send_json(HTTPStatus.OK, {"deleted": deleted})
                 return
 
             task_match = self._parse_resource_path(path, "tasks")
@@ -553,6 +592,12 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     due_date=data.get("due_date"),
                 )
                 self._send_json(HTTPStatus.CREATED, {"task": asdict(task)})
+                return
+
+            if path == "/api/tasks/clear-done":
+                self._drain_request_body()
+                deleted = self.storage.clear_completed_tasks()
+                self._send_json(HTTPStatus.OK, {"deleted": deleted})
                 return
 
             task_match = self._parse_resource_path(path, "tasks")

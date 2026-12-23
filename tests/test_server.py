@@ -112,6 +112,15 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("active_day_streak", summary)
 
+        status, habit_stats = self._request_json("/api/stats/habits")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(habit_stats["items"]), 1)
+        self.assertEqual(habit_stats["items"][0]["name"], "Code daily")
+        self.assertFalse(habit_stats["items"][0]["on_track"])
+
+        status, bad_habit_stats = self._request_json("/api/stats/habits?as_of=bad")
+        self.assertEqual(status, 400)
+
     def test_task_crud_and_filtering_endpoints(self) -> None:
         status, created = self._request_json(
             "/api/tasks",
@@ -149,6 +158,20 @@ class ServerApiTests(unittest.TestCase):
         status, overdue = self._request_json("/api/tasks?overdue=true&as_of=2026-12-31")
         self.assertEqual(status, 200)
         self.assertEqual([t["id"] for t in overdue["tasks"]], [task_id])
+
+        status, due_soon = self._request_json(
+            "/api/tasks?due_within=5&as_of=2026-12-26"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([t["id"] for t in due_soon["tasks"]], [task_id])
+
+        status, bad_due_within = self._request_json("/api/tasks?due_within=-1")
+        self.assertEqual(status, 400)
+
+        status, conflict_filter = self._request_json(
+            "/api/tasks?overdue=true&due_within=3"
+        )
+        self.assertEqual(status, 400)
 
         status, bad_overdue = self._request_json("/api/tasks?overdue=maybe")
         self.assertEqual(status, 400)
@@ -200,6 +223,18 @@ class ServerApiTests(unittest.TestCase):
         status, bad_post = self._request_json("/api/tasks", method="POST", body={"title": ""})
         self.assertEqual(status, 400)
         self.assertIn("error", bad_post)
+
+        # Clear completed tasks endpoint
+        self.storage.add_task("Keep open")
+        done_t = self.storage.add_task("Clear me")
+        self.storage.complete_task(done_t.id)
+        status, cleared = self._request_json("/api/tasks/clear-done", method="POST")
+        self.assertEqual(status, 200)
+        self.assertEqual(cleared["deleted"], 1)
+        self.assertEqual(
+            [t.title for t in self.storage.list_tasks()],
+            ["Keep open", "Low priority cleanup"],
+        )
 
     def test_timer_habits_notes_and_snippets_endpoints(self) -> None:
         # Timer lifecycle
@@ -443,6 +478,18 @@ class ServerApiTests(unittest.TestCase):
             task_tags["tags"], [{"tag": "api", "count": 1}, {"tag": "cli", "count": 1}]
         )
         status, bad_tags_entity = self._request_json("/api/tags?entity=invalid")
+        self.assertEqual(status, 400)
+
+        # Workspace search endpoint
+        self.storage.add_habit("API review")
+        status, search_res = self._request_json("/api/search?q=api")
+        self.assertEqual(status, 200)
+        self.assertEqual(search_res["query"], "api")
+        self.assertEqual(len(search_res["tasks"]), 1)
+        self.assertEqual(len(search_res["notes"]), 1)
+        self.assertEqual(len(search_res["habits"]), 1)
+
+        status, bad_search = self._request_json("/api/search")
         self.assertEqual(status, 400)
 
     def test_dashboard_html_and_css_assets(self) -> None:
