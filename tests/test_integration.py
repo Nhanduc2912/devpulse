@@ -435,6 +435,110 @@ class DevPulseIntegrationTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=2)
 
+    def test_due_soon_clear_done_search_and_habit_stats_round_trip(self) -> None:
+        from datetime import datetime, timedelta, timezone
+
+        today = datetime.now(timezone.utc).date()
+        soon_due = (today + timedelta(days=2)).isoformat()
+        far_due = (today + timedelta(days=20)).isoformat()
+
+        self.assertEqual(
+            self._run(
+                "task",
+                "add",
+                "Ship search API",
+                "--priority",
+                "high",
+                "--tags",
+                "search,api",
+                "--due",
+                soon_due,
+            )[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("task", "add", "Long term task", "--due", far_due)[0],
+            0,
+        )
+        self.assertEqual(self._run("task", "add", "Done cleanup")[0], 0)
+        self.assertEqual(self._run("task", "done", "3")[0], 0)
+
+        code, due_soon_out = self._run("task", "list", "--due-soon")
+        self.assertEqual(code, 0)
+        self.assertIn("Ship search API", due_soon_out)
+        self.assertNotIn("Long term task", due_soon_out)
+
+        self.assertEqual(
+            self._run("note", "add", "Search architecture", "--body", "Index tags")[0],
+            0,
+        )
+        self.assertEqual(
+            self._run(
+                "snippet",
+                "add",
+                "Search query",
+                "--lang",
+                "sql",
+                "--code",
+                "SELECT * FROM tasks WHERE title LIKE ?",
+            )[0],
+            0,
+        )
+        self.assertEqual(self._run("habit", "add", "Search log review", "--target", "1")[0], 0)
+        self.assertEqual(self._run("habit", "check", "1")[0], 0)
+
+        code, search_json = self._run("search", "search", "--json")
+        self.assertEqual(code, 0)
+        search_payload = json.loads(search_json)
+        self.assertEqual(len(search_payload["tasks"]), 1)
+        self.assertEqual(len(search_payload["notes"]), 1)
+        self.assertEqual(len(search_payload["snippets"]), 1)
+        self.assertEqual(len(search_payload["habits"]), 1)
+
+        code, habit_stats_out = self._run("stats", "habits", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("on-track", habit_stats_out)
+
+        code, prio_md = self._run("stats", "priorities", "--format", "md")
+        self.assertEqual(code, 0)
+        self.assertIn("# Task Priority Breakdown", prio_md)
+
+        storage = Storage(Config.from_env().db_path)
+        server = create_server(storage, host="127.0.0.1", port=0, quiet=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with urlopen(f"{base}/api/tasks?due_within=7", timeout=5) as resp:
+                due_tasks = json.loads(resp.read().decode("utf-8"))["tasks"]
+                self.assertEqual([t["title"] for t in due_tasks], ["Ship search API"])
+
+            with urlopen(f"{base}/api/search?q=search", timeout=5) as resp:
+                api_search = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(len(api_search["tasks"]), 1)
+                self.assertEqual(len(api_search["habits"]), 1)
+
+            with urlopen(f"{base}/api/stats/habits", timeout=5) as resp:
+                habits_items = json.loads(resp.read().decode("utf-8"))["items"]
+                self.assertTrue(habits_items[0]["on_track"])
+
+            with urlopen(f"{base}/api/summary", timeout=5) as resp:
+                summary = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(summary["counts"]["tasks_due_soon"], 1)
+                self.assertEqual(summary["counts"]["habits_on_track"], 1)
+
+            clear_req = Request(f"{base}/api/tasks/clear-done", method="POST")
+            with urlopen(clear_req, timeout=5) as resp:
+                self.assertEqual(json.loads(resp.read().decode("utf-8"))["deleted"], 1)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+        code, clear_again = self._run("task", "clear-done")
+        self.assertEqual(code, 0)
+        self.assertIn("No completed tasks to clear.", clear_again)
+
 
 if __name__ == "__main__":
     unittest.main()
