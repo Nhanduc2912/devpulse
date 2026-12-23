@@ -3,14 +3,14 @@
 A lightweight, modular developer productivity CLI and local dashboard built incrementally in Python.
 
 ## Features
-- **Tasks**: Manage tasks with priorities, tags, due dates, priority/overdue filtering, detail inspection, editing, reopen, search, and sorting (`task add/list/show/edit/done/reopen/rm`)
+- **Tasks**: Manage tasks with priorities, tags, due dates, priority/overdue/due-soon filtering, detail inspection, editing, reopen, search, sorting, and completed-task cleanup (`task add/list/show/edit/done/reopen/rm/clear-done`)
 - **Focus Timer**: Start, stop, inspect, edit, filter, delete, and log Pomodoro focus sessions (`timer start/stop/status/log/list/edit/rm`)
 - **Quick Notes**: Capture, edit, and search tagged notes in your markdown journal (`note add/list/search/show/edit/rm`)
 - **Snippet Vault**: Save, edit, summarize by language, and retrieve reusable code snippets (`snippet add/list/get/edit/langs/rm`)
 - **Habit Tracker**: Track daily coding habits, edits, streaks, and weekly progress (`habit add/list/edit/check/uncheck/streak/rm`)
-- **Analytics, Tags & Summary**: View and export daily, weekly, trend, priority breakdown, and per-task focus stats (`stats daily/weekly/trends/focus/priorities/export`), cross-entity tag counts (`tags`), or a single-screen snapshot (`summary`) with active day streaks
+- **Analytics, Tags, Search & Summary**: View and export daily, weekly, trend, priority breakdown, habit goal progress, and per-task focus stats (`stats daily/weekly/trends/focus/priorities/habits/export`), cross-entity tag counts (`tags`), global workspace search (`search`), or a single-screen snapshot (`summary`) with active day streaks
 - **Export & Completion**: Export backups as JSON, CSV, or Markdown (`export`) and generate option-aware shell completions (`completion`)
-- **Local Web Dashboard**: Built-in HTTP server (`serve`) with REST JSON API, interactive tasks (with priority and overdue filters), timer task linking, habit check/uncheck, notes/snippets search & copy UI, and SVG productivity trend charts
+- **Local Web Dashboard**: Built-in HTTP server (`serve`) with REST JSON API, interactive tasks (with priority, overdue, and due-soon filters plus clear-done), timer task linking, habit check/uncheck with weekly progress bars, notes/snippets search & copy UI, JSON/CSV/Markdown exports, and SVG productivity trend charts
 
 ## Quick Start
 ```bash
@@ -21,10 +21,12 @@ python -m devpulse task add "Implement auth" --priority high --tags api,backend 
 python -m devpulse task list --sort priority --table
 python -m devpulse task list --priority high
 python -m devpulse task list --overdue
+python -m devpulse task list --due-soon 7
 python -m devpulse task show 1
 python -m devpulse task edit 1 --priority medium --clear-due
 python -m devpulse task done 1
 python -m devpulse task reopen 1
+python -m devpulse task clear-done
 
 # Focus timer
 python -m devpulse timer start "Deep work" --minutes 25
@@ -54,15 +56,18 @@ python -m devpulse habit check 1
 python -m devpulse habit uncheck 1
 python -m devpulse habit streak --table
 
-# Productivity stats, tags, summary & exports
+# Productivity stats, tags, search, summary & exports
 python -m devpulse summary
 python -m devpulse tags --table
+python -m devpulse search api --table
 python -m devpulse stats daily
 python -m devpulse stats weekly --breakdown
 python -m devpulse stats trends --days 14 --table
 python -m devpulse stats focus --table
 python -m devpulse stats focus --format md
 python -m devpulse stats priorities --table
+python -m devpulse stats priorities --format csv
+python -m devpulse stats habits --table
 python -m devpulse stats export --period weekly --format md --output weekly.md
 python -m devpulse export --format json --output backup.json
 
@@ -76,10 +81,11 @@ python -m devpulse serve --host 127.0.0.1 --port 8420 --open
 ## REST API Endpoints (Dashboard Server)
 - `GET /` — Interactive HTML/CSS/JS dashboard with SVG trend charts
 - `GET /api/health` — Server health and version metadata
-- `GET /api/summary` — Daily, weekly, task (including `tasks_overdue` and `task_completion_rate`), vault, `active_day_streak`, and active timer overview
-- `GET /api/stats/daily`, `GET /api/stats/weekly`, `GET /api/stats/trends?days=14`, `GET /api/stats/focus-by-task`, `GET /api/stats/priorities` — Productivity metrics, trend series, per-task focus totals, and priority breakdown
+- `GET /api/summary` — Daily, weekly, task (including `tasks_overdue`, `tasks_due_soon`, and `task_completion_rate`), vault, `habits_on_track`, `active_day_streak`, and active timer overview
+- `GET /api/stats/daily`, `GET /api/stats/weekly`, `GET /api/stats/trends?days=14`, `GET /api/stats/focus-by-task`, `GET /api/stats/priorities`, `GET /api/stats/habits` — Productivity metrics, trend series, per-task focus totals, priority breakdown, and weekly habit goal progress
 - `GET /api/tags` (supports `?entity=all|tasks|notes|snippets`) — Cross-entity tag usage counts
-- `GET /api/tasks` (supports `?status=`, `?priority=`, `?tag=`, `?search=`, `?sort=`, `?overdue=true`), `GET /api/tasks/<id>`, `POST /api/tasks`, `PATCH /api/tasks/<id>`, `POST /api/tasks/<id>/done`, `POST /api/tasks/<id>/reopen`, `DELETE /api/tasks/<id>`
+- `GET /api/search?q=<query>` — Unified search across tasks, notes, snippets, and habits
+- `GET /api/tasks` (supports `?status=`, `?priority=`, `?tag=`, `?search=`, `?sort=`, `?overdue=true`, `?due_within=<days>`), `GET /api/tasks/<id>`, `POST /api/tasks`, `POST /api/tasks/clear-done`, `PATCH /api/tasks/<id>`, `POST /api/tasks/<id>/done`, `POST /api/tasks/<id>/reopen`, `DELETE /api/tasks/<id>`
 - `GET /api/timer` (supports `?status=`, `?task_id=`, `?limit=`), `GET /api/timer/<id>`, `POST /api/timer/start`, `POST /api/timer/stop`, `POST /api/timer/log`, `PATCH /api/timer/<id>`, `DELETE /api/timer/<id>`
 - `GET /api/habits`, `GET /api/habits/<id>`, `POST /api/habits`, `PATCH /api/habits/<id>`, `POST /api/habits/<id>/check`, `POST /api/habits/<id>/uncheck`, `DELETE /api/habits/<id>`
 - `GET /api/notes`, `GET /api/notes/<id>`, `POST /api/notes`, `PATCH /api/notes/<id>`, `DELETE /api/notes/<id>`

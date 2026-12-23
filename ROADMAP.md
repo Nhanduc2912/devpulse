@@ -30,3 +30,4 @@
 - [x] Per-task focus analytics (`stats focus`, `GET /api/stats/focus-by-task`), `task show`, and dashboard overdue/uncheck/delete controls
 - [x] Task priority filtering (`task list --priority`, `GET /api/tasks?priority=`), focus session editing (`timer edit`, `PATCH /api/timer/<id>`), and single-item GET endpoints
 - [x] Priority breakdown & active day streak analytics (`stats priorities`, `GET /api/stats/priorities`, `summary`), option-aware completions, focus exports, and dashboard timer task linking / vault search
+- [x] Due-soon task filtering (`--due-soon`), completed task cleanup (`task clear-done`, `POST /api/tasks/clear-done`), global workspace search (`search`, `GET /api/search`), weekly habit goal progress (`stats habits`, `GET /api/stats/habits`), priority exports, and dashboard progress/CSV controls
