@@ -11,6 +11,7 @@ from devpulse.analytics import (
     build_dashboard_summary,
     compute_active_day_streak,
     compute_daily_stats,
+    compute_focus_by_tag,
     compute_focus_by_task,
     compute_habit_progress,
     compute_priority_breakdown,
@@ -212,6 +213,24 @@ class AnalyticsTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             compute_habit_progress(self.storage, as_of="bad-date")
+
+    def test_compute_focus_by_tag(self) -> None:
+        t_api = self.storage.add_task("API work", tags="api,backend")
+        t_plain = self.storage.add_task("Plain work")
+        self.storage.log_session("Build endpoint", duration_minutes=40, task_id=t_api.id)
+        self.storage.log_session("Cleanup", duration_minutes=15, task_id=t_plain.id)
+        self.storage.log_session("Ad-hoc", duration_minutes=20)
+
+        by_tag = compute_focus_by_tag(self.storage)
+        tag_map = {item.tag: item for item in by_tag}
+        self.assertEqual(tag_map["api"].minutes, 40)
+        self.assertEqual(tag_map["backend"].sessions, 1)
+        self.assertEqual(tag_map["untagged"].minutes, 15)
+        self.assertEqual(tag_map["unlinked"].minutes, 20)
+        self.assertEqual(tag_map["api"].to_dict()["tag"], "api")
+
+        with self.assertRaises(ValueError):
+            compute_focus_by_tag(self.storage, days=0)
 
 
 if __name__ == "__main__":

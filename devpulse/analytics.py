@@ -84,6 +84,19 @@ class TaskFocusSummary:
 
 
 @dataclass(frozen=True)
+class TagFocusSummary:
+    """Aggregated completed focus time grouped by linked task tag."""
+
+    tag: str
+    sessions: int
+    minutes: int
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize tag focus summary to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
+@dataclass(frozen=True)
 class PriorityBreakdown:
     """Task status and overdue counts grouped by priority level."""
 
@@ -249,12 +262,11 @@ def compute_trend_stats(
     )
 
 
-def compute_focus_by_task(
+def _completed_sessions_in_window(
     storage: Storage,
     days: int | None = None,
     end_date: str | None = None,
-) -> list[TaskFocusSummary]:
-    """Aggregate completed focus sessions and minutes grouped by linked task."""
+) -> list[Any]:
     start_str: str | None = None
     end_str: str | None = None
     if days is not None:
@@ -265,13 +277,26 @@ def compute_focus_by_task(
         start_str = start.isoformat()
         end_str = end.isoformat()
 
-    tasks_by_id = {task.id: task.title for task in storage.list_tasks()}
-    grouped: dict[int | None, list[int]] = {}
+    sessions = []
     for session in storage.list_sessions(limit=100_000, status="completed"):
         if start_str is not None and end_str is not None:
             session_day = _date_part(session.ended_at or session.started_at)
             if session_day is None or session_day < start_str or session_day > end_str:
                 continue
+        sessions.append(session)
+    return sessions
+
+
+def compute_focus_by_task(
+    storage: Storage,
+    days: int | None = None,
+    end_date: str | None = None,
+) -> list[TaskFocusSummary]:
+    """Aggregate completed focus sessions and minutes grouped by linked task."""
+    sessions = _completed_sessions_in_window(storage, days=days, end_date=end_date)
+    tasks_by_id = {task.id: task.title for task in storage.list_tasks()}
+    grouped: dict[int | None, list[int]] = {}
+    for session in sessions:
         bucket = grouped.setdefault(session.task_id, [0, 0])
         bucket[0] += 1
         bucket[1] += session.duration_minutes
@@ -290,6 +315,34 @@ def compute_focus_by_task(
         for task_id, counts in grouped.items()
     ]
     summaries.sort(key=lambda item: (-item.minutes, -item.sessions, item.title.lower()))
+    return summaries
+
+
+def compute_focus_by_tag(
+    storage: Storage,
+    days: int | None = None,
+    end_date: str | None = None,
+) -> list[TagFocusSummary]:
+    """Aggregate completed focus sessions and minutes grouped by linked task tag."""
+    sessions = _completed_sessions_in_window(storage, days=days, end_date=end_date)
+    tasks_by_id = {task.id: task for task in storage.list_tasks()}
+    grouped: dict[str, list[int]] = {}
+    for session in sessions:
+        if session.task_id is None or session.task_id not in tasks_by_id:
+            keys: tuple[str, ...] = ("unlinked",)
+        else:
+            task = tasks_by_id[session.task_id]
+            keys = task.tags if task.tags else ("untagged",)
+        for key in keys:
+            bucket = grouped.setdefault(key, [0, 0])
+            bucket[0] += 1
+            bucket[1] += session.duration_minutes
+
+    summaries = [
+        TagFocusSummary(tag=tag, sessions=counts[0], minutes=counts[1])
+        for tag, counts in grouped.items()
+    ]
+    summaries.sort(key=lambda item: (-item.minutes, -item.sessions, item.tag))
     return summaries
 
 
