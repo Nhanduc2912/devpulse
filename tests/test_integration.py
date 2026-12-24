@@ -539,6 +539,78 @@ class DevPulseIntegrationTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("No completed tasks to clear.", clear_again)
 
+    def test_habit_logs_focus_by_tag_search_entity_and_habit_export_round_trip(
+        self,
+    ) -> None:
+        self.assertEqual(
+            self._run("task", "add", "Tag sprint task", "--tags", "api,perf")[0], 0
+        )
+        self.assertEqual(
+            self._run("timer", "log", "Perf profiling", "--minutes", "35", "--task-id", "1")[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("note", "add", "Perf baseline", "--body", "API latency 12ms")[0], 0
+        )
+        self.assertEqual(self._run("habit", "add", "Benchmark daily", "--target", "5")[0], 0)
+        self.assertEqual(self._run("habit", "check", "1", "--date", "2026-12-17")[0], 0)
+        self.assertEqual(self._run("habit", "check", "1", "--date", "2026-12-18")[0], 0)
+
+        code, logs_out = self._run("habit", "logs", "1", "--limit", "1")
+        self.assertEqual(code, 0)
+        self.assertIn("2026-12-18", logs_out)
+        self.assertNotIn("2026-12-17", logs_out)
+
+        code, tag_focus_md = self._run("stats", "focus", "--by-tag", "--format", "md")
+        self.assertEqual(code, 0)
+        self.assertIn("- api: 35m (1 sessions)", tag_focus_md)
+
+        code, habit_export_md = self._run(
+            "stats", "habits", "--as-of", "2026-12-18", "--format", "md"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("#1 Benchmark daily: 2/5", habit_export_md)
+
+        code, note_list_search = self._run("note", "list", "--search", "latency")
+        self.assertEqual(code, 0)
+        self.assertIn("Perf baseline", note_list_search)
+
+        code, scoped_search = self._run("search", "perf", "--entity", "notes", "--json")
+        self.assertEqual(code, 0)
+        scoped_payload = json.loads(scoped_search)
+        self.assertEqual(scoped_payload["entity"], "notes")
+        self.assertEqual(len(scoped_payload["notes"]), 1)
+        self.assertEqual(scoped_payload["tasks"], [])
+
+        storage = Storage(Config.from_env().db_path)
+        server = create_server(storage, host="127.0.0.1", port=0, quiet=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with urlopen(f"{base}/api/habits/1/logs?limit=2", timeout=5) as resp:
+                logs_payload = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(
+                    [entry["logged_date"] for entry in logs_payload["logs"]],
+                    ["2026-12-18", "2026-12-17"],
+                )
+
+            with urlopen(f"{base}/api/stats/focus-by-tag", timeout=5) as resp:
+                tag_items = json.loads(resp.read().decode("utf-8"))["items"]
+                self.assertEqual(
+                    {item["tag"] for item in tag_items},
+                    {"api", "perf"},
+                )
+
+            with urlopen(f"{base}/api/search?q=perf&entity=tasks", timeout=5) as resp:
+                task_search = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(len(task_search["tasks"]), 1)
+                self.assertEqual(task_search["notes"], [])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
 
 if __name__ == "__main__":
     unittest.main()
