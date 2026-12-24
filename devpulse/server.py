@@ -14,6 +14,7 @@ from devpulse import __version__
 from devpulse.analytics import (
     build_dashboard_summary,
     compute_daily_stats,
+    compute_focus_by_tag,
     compute_focus_by_task,
     compute_habit_progress,
     compute_priority_breakdown,
@@ -330,6 +331,16 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             )
             return True
 
+        if path == "/api/stats/focus-by-tag":
+            days = self._optional_int_param(query, "days")
+            items = compute_focus_by_tag(
+                self.storage, days=days, end_date=end_or_date
+            )
+            self._send_json(
+                HTTPStatus.OK, {"items": [item.to_dict() for item in items]}
+            )
+            return True
+
         if path == "/api/stats/priorities":
             items = compute_priority_breakdown(self.storage, as_of=as_of_or_date)
             self._send_json(
@@ -350,11 +361,19 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         self, path: str, query: dict[str, list[str]]
     ) -> bool:
         habit_match = self._parse_resource_path(path, "habits")
-        if habit_match is not None and habit_match[1] is None:
-            habit_id = habit_match[0]
+        if habit_match is not None and habit_match[1] in {None, "logs"}:
+            habit_id, action = habit_match
             if self.storage.get_habit(habit_id) is None:
                 self._send_error_json(
                     HTTPStatus.NOT_FOUND, f"Habit #{habit_id} not found."
+                )
+                return True
+            if action == "logs":
+                limit = self._parse_int_param(query, "limit", 30)
+                logs = self.storage.list_habit_logs(habit_id=habit_id, limit=limit)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {"habit_id": habit_id, "logs": [asdict(log) for log in logs]},
                 )
                 return True
             as_of = self._first_param(query, "as_of")
@@ -427,11 +446,13 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
 
             if path == "/api/search":
                 q = self._first_param(query, "q") or ""
-                results = self.storage.search_workspace(q)
+                entity = self._first_param(query, "entity") or "all"
+                results = self.storage.search_workspace(q, entity=entity)
                 self._send_json(
                     HTTPStatus.OK,
                     {
                         "query": q,
+                        "entity": entity,
                         "tasks": [asdict(t) for t in results["tasks"]],
                         "notes": [asdict(n) for n in results["notes"]],
                         "snippets": [asdict(s) for s in results["snippets"]],

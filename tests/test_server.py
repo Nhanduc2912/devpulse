@@ -102,6 +102,14 @@ class ServerApiTests(unittest.TestCase):
         status, bad_focus = self._request_json("/api/stats/focus-by-task?days=0")
         self.assertEqual(status, 400)
 
+        status, focus_by_tag = self._request_json("/api/stats/focus-by-tag?days=7")
+        self.assertEqual(status, 200)
+        self.assertEqual(focus_by_tag["items"][0]["tag"], "untagged")
+        self.assertEqual(focus_by_tag["items"][0]["minutes"], 30)
+
+        status, bad_tag_focus = self._request_json("/api/stats/focus-by-tag?days=0")
+        self.assertEqual(status, 400)
+
         status, priorities = self._request_json("/api/stats/priorities")
         self.assertEqual(status, 200)
         self.assertEqual(len(priorities["items"]), 3)
@@ -353,6 +361,17 @@ class ServerApiTests(unittest.TestCase):
         status, missing_habit = self._request_json("/api/habits/9999")
         self.assertEqual(status, 404)
 
+        status, habit_logs = self._request_json(f"/api/habits/{habit_id}/logs?limit=5")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(habit_logs["logs"]), 1)
+        self.assertEqual(habit_logs["logs"][0]["logged_date"], "2026-12-19")
+
+        status, bad_logs_limit = self._request_json(f"/api/habits/{habit_id}/logs?limit=0")
+        self.assertEqual(status, 400)
+
+        status, missing_logs = self._request_json("/api/habits/9999/logs")
+        self.assertEqual(status, 404)
+
         status, unchecked = self._request_json(
             f"/api/habits/{habit_id}/uncheck",
             method="POST",
@@ -485,9 +504,19 @@ class ServerApiTests(unittest.TestCase):
         status, search_res = self._request_json("/api/search?q=api")
         self.assertEqual(status, 200)
         self.assertEqual(search_res["query"], "api")
+        self.assertEqual(search_res["entity"], "all")
         self.assertEqual(len(search_res["tasks"]), 1)
         self.assertEqual(len(search_res["notes"]), 1)
         self.assertEqual(len(search_res["habits"]), 1)
+
+        status, scoped_search = self._request_json("/api/search?q=api&entity=tasks")
+        self.assertEqual(status, 200)
+        self.assertEqual(scoped_search["entity"], "tasks")
+        self.assertEqual(len(scoped_search["tasks"]), 1)
+        self.assertEqual(scoped_search["notes"], [])
+
+        status, bad_search_entity = self._request_json("/api/search?q=api&entity=invalid")
+        self.assertEqual(status, 400)
 
         status, bad_search = self._request_json("/api/search")
         self.assertEqual(status, 400)
