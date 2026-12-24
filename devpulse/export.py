@@ -12,7 +12,9 @@ from typing import Any, Sequence
 
 from devpulse.analytics import (
     DailyStats,
+    HabitProgress,
     PriorityBreakdown,
+    TagFocusSummary,
     TaskFocusSummary,
     TrendStats,
     WeeklyStats,
@@ -199,6 +201,10 @@ def _rows_to_csv(headers: Sequence[str], rows: Iterable[Sequence[object]]) -> st
     return buf.getvalue()
 
 
+def _items_to_json(items: Sequence[Any]) -> str:
+    return json.dumps({"items": [item.to_dict() for item in items]}, indent=2) + "\n"
+
+
 def _write_if_requested(content: str, output_path: Path | None) -> str:
     if output_path is not None:
         target = Path(output_path)
@@ -298,9 +304,7 @@ def export_focus_summary(
     """Export per-task focus breakdown in json, csv, or md format."""
     _validate_format(fmt)
     if fmt == "json":
-        content = (
-            json.dumps({"items": [item.to_dict() for item in items]}, indent=2) + "\n"
-        )
+        content = _items_to_json(items)
     elif fmt == "csv":
         content = _rows_to_csv(
             ["task_id", "title", "sessions", "minutes"],
@@ -336,9 +340,7 @@ def export_priority_breakdown(
     """Export task priority breakdown in json, csv, or md format."""
     _validate_format(fmt)
     if fmt == "json":
-        content = (
-            json.dumps({"items": [item.to_dict() for item in items]}, indent=2) + "\n"
-        )
+        content = _items_to_json(items)
     elif fmt == "csv":
         content = _rows_to_csv(
             ["priority", "open", "done", "overdue", "total"],
@@ -353,6 +355,82 @@ def export_priority_breakdown(
             lines.append(
                 f"- {item.priority}: {item.open} open ({item.overdue} overdue), "
                 f"{item.done} done (total: {item.total})"
+            )
+        content = "\n".join(lines) + "\n"
+
+    return _write_if_requested(content, output_path)
+
+
+def export_tag_focus(
+    items: Sequence[TagFocusSummary],
+    fmt: str = "json",
+    output_path: Path | None = None,
+) -> str:
+    """Export per-tag focus breakdown in json, csv, or md format."""
+    _validate_format(fmt)
+    if fmt == "json":
+        content = _items_to_json(items)
+    elif fmt == "csv":
+        content = _rows_to_csv(
+            ["tag", "sessions", "minutes"],
+            [[item.tag, item.sessions, item.minutes] for item in items],
+        )
+    else:
+        lines = ["# Focus Time by Tag", ""]
+        if not items:
+            lines.append("- _None_")
+        for item in items:
+            lines.append(f"- {item.tag}: {item.minutes}m ({item.sessions} sessions)")
+        content = "\n".join(lines) + "\n"
+
+    return _write_if_requested(content, output_path)
+
+
+def export_habit_progress(
+    items: Sequence[HabitProgress],
+    fmt: str = "json",
+    output_path: Path | None = None,
+) -> str:
+    """Export weekly habit goal progress in json, csv, or md format."""
+    _validate_format(fmt)
+    if fmt == "json":
+        content = _items_to_json(items)
+    elif fmt == "csv":
+        content = _rows_to_csv(
+            [
+                "habit_id",
+                "name",
+                "weekly_checkins",
+                "target_per_week",
+                "completion_pct",
+                "on_track",
+                "current_streak",
+                "longest_streak",
+            ],
+            [
+                [
+                    item.habit_id,
+                    item.name,
+                    item.weekly_checkins,
+                    item.target_per_week,
+                    item.completion_pct,
+                    "yes" if item.on_track else "no",
+                    item.current_streak,
+                    item.longest_streak,
+                ]
+                for item in items
+            ],
+        )
+    else:
+        lines = ["# Habit Progress", ""]
+        if not items:
+            lines.append("- _None_")
+        for item in items:
+            status = "on-track" if item.on_track else f"{item.remaining} left"
+            lines.append(
+                f"- #{item.habit_id} {item.name}: "
+                f"{item.weekly_checkins}/{item.target_per_week} "
+                f"({item.completion_pct}%, {status}) [streak: {item.current_streak}d]"
             )
         content = "\n".join(lines) + "\n"
 

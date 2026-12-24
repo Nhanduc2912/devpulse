@@ -11,16 +11,20 @@ from pathlib import Path
 
 from devpulse.analytics import (
     compute_daily_stats,
+    compute_focus_by_tag,
     compute_focus_by_task,
+    compute_habit_progress,
     compute_priority_breakdown,
     compute_trend_stats,
     compute_weekly_stats,
 )
 from devpulse.export import (
     export_focus_summary,
+    export_habit_progress,
     export_priority_breakdown,
     export_snapshot,
     export_stats,
+    export_tag_focus,
 )
 from devpulse.storage import Storage
 
@@ -139,6 +143,38 @@ class ExportTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             export_priority_breakdown(items, fmt="toml")
+
+    def test_export_tag_focus_and_habit_progress_formats(self) -> None:
+        tag_items = compute_focus_by_tag(self.storage)
+        tag_json = json.loads(export_tag_focus(tag_items, fmt="json"))
+        self.assertEqual([item["tag"] for item in tag_json["items"]], ["cli", "export"])
+
+        tag_csv = list(csv.reader(io.StringIO(export_tag_focus(tag_items, fmt="csv"))))
+        self.assertEqual(tag_csv[0], ["tag", "sessions", "minutes"])
+        self.assertEqual(tag_csv[1], ["cli", "1", "25"])
+
+        tag_md = export_tag_focus(tag_items, fmt="md")
+        self.assertIn("# Focus Time by Tag", tag_md)
+        self.assertIn("- cli: 25m (1 sessions)", tag_md)
+
+        habit_items = compute_habit_progress(self.storage, as_of="2026-12-18")
+        habit_json = json.loads(export_habit_progress(habit_items, fmt="json"))
+        self.assertEqual(habit_json["items"][0]["name"], "Daily code")
+
+        habit_csv = list(
+            csv.reader(io.StringIO(export_habit_progress(habit_items, fmt="csv")))
+        )
+        self.assertEqual(habit_csv[0][0], "habit_id")
+        self.assertEqual(habit_csv[1][2], "1")
+
+        habit_md = export_habit_progress(habit_items, fmt="md")
+        self.assertIn("# Habit Progress", habit_md)
+        self.assertIn("Daily code: 1/7", habit_md)
+
+        with self.assertRaises(ValueError):
+            export_tag_focus(tag_items, fmt="xml")
+        with self.assertRaises(ValueError):
+            export_habit_progress(habit_items, fmt="yaml")
 
 
 if __name__ == "__main__":
