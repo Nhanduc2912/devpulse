@@ -470,16 +470,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Render focus breakdown as an aligned table.",
     )
-    stats_focus.add_argument(
-        "--format",
-        choices=list(SUPPORTED_FORMATS),
-        default=None,
-        help="Optional structured export format (json, csv, md).",
-    )
-    stats_focus.add_argument(
-        "--output",
-        default=None,
-        help="Optional output file path (used with --format).",
+    _add_export_options(
+        stats_focus,
+        format_help="Optional structured export format (json, csv, md).",
+        output_help="Optional output file path (used with --format).",
     )
 
     stats_priorities = stats_sub.add_parser(
@@ -495,16 +489,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Render priority breakdown as an aligned table.",
     )
-    stats_priorities.add_argument(
-        "--format",
-        choices=list(SUPPORTED_FORMATS),
-        default=None,
-        help="Optional structured export format (json, csv, md).",
-    )
-    stats_priorities.add_argument(
-        "--output",
-        default=None,
-        help="Optional output file path (used with --format).",
+    _add_export_options(
+        stats_priorities,
+        format_help="Optional structured export format (json, csv, md).",
+        output_help="Optional output file path (used with --format).",
     )
 
     stats_habits = stats_sub.add_parser(
@@ -539,35 +527,25 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Target date (daily) or end date (weekly) in YYYY-MM-DD format.",
     )
-    stats_export.add_argument(
-        "--format",
-        choices=list(SUPPORTED_FORMATS),
-        default="json",
-        help="Output format (default: json).",
-    )
-    stats_export.add_argument(
-        "--output",
-        default=None,
-        help="Optional output file path.",
+    _add_export_options(
+        stats_export,
+        default_format="json",
+        format_help="Output format (default: json).",
+        output_help="Optional output file path.",
     )
 
     export_parser = subparsers.add_parser("export", help="Export DevPulse data.")
-    export_parser.add_argument(
-        "--format",
-        choices=list(SUPPORTED_FORMATS),
-        default="json",
-        help="Export format (default: json).",
-    )
     export_parser.add_argument(
         "--entity",
         choices=list(SUPPORTED_ENTITIES),
         default="all",
         help="Entity subset to export (default: all).",
     )
-    export_parser.add_argument(
-        "--output",
-        default=None,
-        help="Optional output file path.",
+    _add_export_options(
+        export_parser,
+        default_format="json",
+        format_help="Export format (default: json).",
+        output_help="Optional output file path.",
     )
 
     completion_parser = subparsers.add_parser(
@@ -649,6 +627,26 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _add_export_options(
+    parser: argparse.ArgumentParser,
+    *,
+    default_format: str | None = None,
+    format_help: str,
+    output_help: str,
+) -> None:
+    parser.add_argument(
+        "--format",
+        choices=list(SUPPORTED_FORMATS),
+        default=default_format,
+        help=format_help,
+    )
+    parser.add_argument(
+        "--output",
+        default=None,
+        help=output_help,
+    )
+
+
 def _format_tags(tags: tuple[str, ...]) -> str:
     return f" [{', '.join(tags)}]" if tags else ""
 
@@ -682,6 +680,23 @@ def _print_count_list(
     for key, count in counts:
         print(f"{key}: {count}")
     return 0
+
+
+def _emit_export_result(
+    content: str, fmt: str, label: str, output_path: Path | None
+) -> int:
+    if output_path is not None:
+        print(f"Exported {fmt} {label} to {output_path}.")
+    else:
+        print(content, end="")
+    return 0
+
+
+def _require_any_update(*values: object) -> bool:
+    if any(val is not None and val is not False for val in values):
+        return True
+    print("Error: Specify at least one field to update.")
+    return False
 
 
 def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
@@ -773,14 +788,9 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
         if args.due is not None and args.clear_due:
             print("Error: Cannot use --due and --clear-due together.")
             return 1
-        if (
-            args.title is None
-            and args.priority is None
-            and args.tags is None
-            and args.due is None
-            and not args.clear_due
+        if not _require_any_update(
+            args.title, args.priority, args.tags, args.due, args.clear_due
         ):
-            print("Error: Specify at least one field to update.")
             return 1
         try:
             task = storage.update_task(
@@ -913,13 +923,9 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
         if args.task_id is not None and args.clear_task:
             print("Error: Cannot use --task-id and --clear-task together.")
             return 1
-        if (
-            args.label is None
-            and args.minutes is None
-            and args.task_id is None
-            and not args.clear_task
+        if not _require_any_update(
+            args.label, args.minutes, args.task_id, args.clear_task
         ):
-            print("Error: Specify at least one field to update.")
             return 1
         try:
             session = storage.update_session(
@@ -999,8 +1005,7 @@ def _handle_note(args: argparse.Namespace, storage: Storage) -> int:
             print(note.body)
         return 0
     if args.note_action == "edit":
-        if args.title is None and args.body is None and args.tags is None:
-            print("Error: Specify at least one field to update.")
+        if not _require_any_update(args.title, args.body, args.tags):
             return 1
         try:
             note = storage.update_note(
@@ -1074,13 +1079,7 @@ def _handle_snippet(args: argparse.Namespace, storage: Storage) -> int:
         print(f"# {snippet.title} ({snippet.language})\n{tag_str}{snippet.code}")
         return 0
     if args.snippet_action == "edit":
-        if (
-            args.title is None
-            and args.lang is None
-            and args.code is None
-            and args.tags is None
-        ):
-            print("Error: Specify at least one field to update.")
+        if not _require_any_update(args.title, args.lang, args.code, args.tags):
             return 1
         try:
             snippet = storage.update_snippet(
@@ -1204,8 +1203,7 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
             )
         return 0
     if args.habit_action == "edit":
-        if args.name is None and args.target is None:
-            print("Error: Specify at least one field to update.")
+        if not _require_any_update(args.name, args.target):
             return 1
         try:
             habit = storage.update_habit(
@@ -1309,11 +1307,7 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
                 content = export_focus_summary(
                     items, fmt=args.format, output_path=output_path
                 )
-                if output_path is not None:
-                    print(f"Exported {args.format} focus stats to {output_path}.")
-                else:
-                    print(content, end="")
-                return 0
+                return _emit_export_result(content, args.format, "focus stats", output_path)
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
@@ -1344,11 +1338,9 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
                 content = export_priority_breakdown(
                     items, fmt=args.format, output_path=output_path
                 )
-                if output_path is not None:
-                    print(f"Exported {args.format} priority stats to {output_path}.")
-                else:
-                    print(content, end="")
-                return 0
+                return _emit_export_result(
+                    content, args.format, "priority stats", output_path
+                )
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
@@ -1413,11 +1405,7 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
-        if output_path is not None:
-            print(f"Exported {args.format} stats to {output_path}.")
-        else:
-            print(content, end="")
-        return 0
+        return _emit_export_result(content, args.format, "stats", output_path)
     return 1
 
 
@@ -1433,11 +1421,7 @@ def _handle_export(args: argparse.Namespace, storage: Storage) -> int:
     except ValueError as exc:
         print(f"Error: {exc}")
         return 1
-    if output_path is not None:
-        print(f"Exported {args.format} backup to {output_path}.")
-    else:
-        print(content, end="")
-    return 0
+    return _emit_export_result(content, args.format, "backup", output_path)
 
 
 def _handle_serve(args: argparse.Namespace, storage: Storage) -> int:
