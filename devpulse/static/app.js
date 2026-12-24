@@ -123,6 +123,12 @@ function renderTasks(tasks) {
     main.append(title, meta);
 
     const actions = el("div", "button-row");
+    const editBtn = el("button", "btn btn-secondary btn-sm", "Edit");
+    editBtn.type = "button";
+    editBtn.setAttribute("aria-label", `Edit task ${task.title}`);
+    editBtn.addEventListener("click", () => openTaskEditDialog(task));
+    actions.appendChild(editBtn);
+
     if (task.status !== "done") {
       const doneBtn = el("button", "btn btn-secondary btn-sm", "Complete");
       doneBtn.type = "button";
@@ -190,7 +196,9 @@ function renderTimer(timerData) {
     activeBox.hidden = false;
     startForm.hidden = true;
     badge.textContent = "Running";
-    $("active-timer-label").textContent = active.label;
+    $("active-timer-label").textContent = active.task_id
+      ? `${active.label} (task #${active.task_id})`
+      : active.label;
     updateActiveTimerClock();
     state.timerIntervalId = window.setInterval(updateActiveTimerClock, 1000);
   } else {
@@ -211,9 +219,10 @@ function renderTimer(timerData) {
   const items = sessions.slice(0, 6).map((session) => {
     const li = el("li", "item-row");
     const main = el("div", "item-main");
+    const taskPart = session.task_id ? ` · task #${session.task_id}` : "";
     main.append(
       el("p", "item-title", session.label),
-      el("p", "item-meta", `${session.duration_minutes}m · ${session.status}`)
+      el("p", "item-meta", `${session.duration_minutes}m · ${session.status}${taskPart}`)
     );
     li.appendChild(main);
     if (session.status !== "running") {
@@ -621,9 +630,54 @@ async function refreshWorkspace() {
   }
 }
 
+function openTaskEditDialog(task) {
+  const dialog = $("task-edit-dialog");
+  if (!dialog) return;
+  $("edit-task-id").value = String(task.id);
+  $("edit-task-title").value = task.title;
+  $("edit-task-priority").value = task.priority;
+  $("edit-task-due").value = task.due_date || "";
+  $("edit-task-tags").value = (task.tags || []).join(", ");
+  if (typeof dialog.showModal === "function") {
+    dialog.showModal();
+  } else {
+    dialog.setAttribute("open", "");
+  }
+}
+
 function wireEvents() {
   $("refresh-all-btn").addEventListener("click", () => {
     refreshWorkspace().then(() => setFeedback("Dashboard refreshed."));
+  });
+
+  $("task-edit-cancel-btn").addEventListener("click", () => {
+    const dialog = $("task-edit-dialog");
+    if (dialog) dialog.close();
+  });
+
+  $("task-edit-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const taskId = Number($("edit-task-id").value);
+    const submitBtn = event.target.querySelector('button[type="submit"]');
+    submitBtn.disabled = true;
+    try {
+      await apiRequest(`/api/tasks/${taskId}`, {
+        method: "PATCH",
+        body: {
+          title: $("edit-task-title").value,
+          priority: $("edit-task-priority").value,
+          tags: $("edit-task-tags").value,
+          due_date: $("edit-task-due").value || null,
+        },
+      });
+      $("task-edit-dialog").close();
+      setFeedback("Task updated.");
+      await refreshWorkspace();
+    } catch (err) {
+      setFeedback(err.message, true);
+    } finally {
+      submitBtn.disabled = false;
+    }
   });
 
   $("task-form").addEventListener("submit", async (event) => {

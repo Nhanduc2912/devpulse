@@ -315,6 +315,41 @@
     <p>DevPulse Local Workspace &middot; Data stays in your local SQLite database.</p>
   </footer>
 
+  <dialog id="task-edit-dialog" class="modal-dialog" closedby="any" aria-labelledby="task-edit-title">
+    <form id="task-edit-form" class="stack-form">
+      <div class="card-header">
+        <h2 id="task-edit-title">Edit Task</h2>
+        <button id="task-edit-cancel-btn" type="button" class="btn btn-secondary btn-sm">Cancel</button>
+      </div>
+      <input id="edit-task-id" name="id" type="hidden">
+      <div class="field">
+        <label for="edit-task-title">Task title</label>
+        <input id="edit-task-title" name="title" type="text" required maxlength="200" autofocus>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="edit-task-priority">Priority</label>
+          <select id="edit-task-priority" name="priority">
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </div>
+        <div class="field field-grow">
+          <label for="edit-task-due">Due date</label>
+          <input id="edit-task-due" name="due_date" type="date">
+        </div>
+      </div>
+      <div class="field">
+        <label for="edit-task-tags">Tags (comma-separated)</label>
+        <input id="edit-task-tags" name="tags" type="text" autocorrect="off" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="button-row">
+        <button type="submit" class="btn btn-primary">Save Changes</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="/static/app.js" defer></script>
 </body>
 </html>

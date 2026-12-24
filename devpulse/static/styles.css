@@ -643,3 +643,26 @@ textarea:user-invalid {
   font-size: 0.84rem;
   color: var(--muted);
 }
+
+.modal-dialog {
+  inline-size: min(92vw, 480px);
+  padding: 1.25rem;
+  border-radius: 0.85rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.modal-dialog[open] {
+  display: block;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background: rgba(8, 18, 30, 0.55);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
