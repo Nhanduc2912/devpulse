@@ -248,6 +248,10 @@
         <div class="toolbar-controls">
           <label for="vault-search" class="inline-label">Search</label>
           <input id="vault-search" name="vault_search" type="search" placeholder="Search notes &amp; snippets">
+          <label for="snippet-lang-filter" class="inline-label">Language</label>
+          <select id="snippet-lang-filter" name="language">
+            <option value="">All languages</option>
+          </select>
           <button id="export-json-btn" type="button" class="btn btn-secondary">Export JSON</button>
           <button id="export-csv-btn" type="button" class="btn btn-secondary">Export CSV</button>
           <button id="export-md-btn" type="button" class="btn btn-secondary">Export Markdown</button>
@@ -306,6 +310,23 @@
             </div>
           </form>
           <ul id="snippet-list" class="item-list"></ul>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="insights-heading" class="section-block card">
+      <div class="card-header">
+        <h2 id="insights-heading">Priority &amp; Tag Focus Insights</h2>
+        <span class="muted">30-day tag focus &amp; open backlog</span>
+      </div>
+      <div class="insights-grid">
+        <div class="vault-col">
+          <h3>Priority Breakdown</h3>
+          <ul id="priority-breakdown-list" class="compact-list"></ul>
+        </div>
+        <div class="vault-col">
+          <h3>Focus by Tag (30d)</h3>
+          <ul id="tag-focus-list" class="compact-list"></ul>
         </div>
       </div>
     </section>

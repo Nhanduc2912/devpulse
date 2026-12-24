@@ -537,6 +537,10 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn('id="task-priority-filter"', html)
             self.assertIn('id="timer-task-select"', html)
             self.assertIn('id="vault-search"', html)
+            self.assertIn('id="task-edit-dialog"', html)
+            self.assertIn('id="snippet-lang-filter"', html)
+            self.assertIn('id="priority-breakdown-list"', html)
+            self.assertIn('id="tag-focus-list"', html)
 
         with urlopen(f"{self.base_url}/static/styles.css", timeout=5) as resp:
             self.assertEqual(resp.status, 200)
@@ -544,6 +548,8 @@ class ServerApiTests(unittest.TestCase):
             css = resp.read().decode("utf-8")
             self.assertIn("color-scheme: light dark", css)
             self.assertIn(".habit-progress", css)
+            self.assertIn(".modal-dialog", css)
+            self.assertIn(".insights-grid", css)
 
         with urlopen(f"{self.base_url}/static/app.js", timeout=5) as resp:
             self.assertEqual(resp.status, 200)
@@ -564,6 +570,11 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn("task-priority-filter", js)
             self.assertIn("timer-task-select", js)
             self.assertIn("vault-search", js)
+            self.assertIn("task-edit-dialog", js)
+            self.assertIn("snippet-lang-filter", js)
+            self.assertIn("/api/snippets/languages", js)
+            self.assertIn("/api/stats/priorities", js)
+            self.assertIn("/api/stats/focus-by-tag", js)
 
     def test_export_endpoint_formats(self) -> None:
         self.storage.add_task("Export via HTTP")

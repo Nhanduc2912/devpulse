@@ -596,31 +596,107 @@ function populateTimerTasks(tasks) {
 
 async function loadVault() {
   const search = $("vault-search") ? $("vault-search").value.trim() : "";
-  const suffix = search ? `?search=${encodeURIComponent(search)}` : "";
+  const lang = $("snippet-lang-filter") ? $("snippet-lang-filter").value : "";
+  const noteSuffix = search ? `?search=${encodeURIComponent(search)}` : "";
+  const snipParams = new URLSearchParams();
+  if (search) snipParams.set("search", search);
+  if (lang) snipParams.set("lang", lang);
+  const snipQuery = snipParams.toString();
   const [notesData, snippetsData] = await Promise.all([
-    apiRequest(`/api/notes${suffix}`),
-    apiRequest(`/api/snippets${suffix}`),
+    apiRequest(`/api/notes${noteSuffix}`),
+    apiRequest(`/api/snippets${snipQuery ? `?${snipQuery}` : ""}`),
   ]);
   renderNotes(notesData.notes || []);
   renderSnippets(snippetsData.snippets || []);
 }
 
+function populateSnippetLanguages(languages) {
+  const select = $("snippet-lang-filter");
+  if (!select) return;
+  const previous = select.value;
+  const options = [el("option", "", "All languages")];
+  options[0].value = "";
+  languages.forEach((entry) => {
+    const opt = el("option", "", `${entry.language} (${entry.count})`);
+    opt.value = entry.language;
+    options.push(opt);
+  });
+  select.replaceChildren(...options);
+  if (previous && languages.some((entry) => entry.language === previous)) {
+    select.value = previous;
+  }
+}
+
+function renderInsights(priorities, tagFocus) {
+  const prioList = $("priority-breakdown-list");
+  if (prioList) {
+    const rows = priorities.map((item) => {
+      const li = el("li", "item-row");
+      const main = el("div", "item-main");
+      const pill = el("span", `priority-pill priority-${item.priority}`, item.priority);
+      const title = el("p", "item-title");
+      title.append(pill, document.createTextNode(`${item.open} open · ${item.done} done`));
+      main.append(
+        title,
+        el("p", "item-meta", `${item.overdue} overdue · ${item.total} total`)
+      );
+      li.appendChild(main);
+      return li;
+    });
+    prioList.replaceChildren(...rows);
+  }
+
+  const tagList = $("tag-focus-list");
+  if (tagList) {
+    if (tagFocus.length === 0) {
+      const empty = el("li", "item-row");
+      empty.appendChild(el("p", "muted", "No completed focus sessions in the last 30 days."));
+      tagList.replaceChildren(empty);
+      return;
+    }
+    const rows = tagFocus.slice(0, 6).map((item) => {
+      const li = el("li", "item-row");
+      const main = el("div", "item-main");
+      main.append(
+        el("p", "item-title", item.tag),
+        el("p", "item-meta", `${item.minutes}m across ${item.sessions} sessions`)
+      );
+      li.appendChild(main);
+      return li;
+    });
+    tagList.replaceChildren(...rows);
+  }
+}
+
 async function refreshWorkspace() {
   const pill = $("server-status");
   try {
-    const [health, summary, timerData, habitsData, openTasksData] =
-      await Promise.all([
-        apiRequest("/api/health"),
-        apiRequest("/api/summary"),
-        apiRequest("/api/timer?limit=6"),
-        apiRequest("/api/habits"),
-        apiRequest("/api/tasks?status=todo"),
-      ]);
+    const [
+      health,
+      summary,
+      timerData,
+      habitsData,
+      openTasksData,
+      langsData,
+      prioData,
+      tagFocusData,
+    ] = await Promise.all([
+      apiRequest("/api/health"),
+      apiRequest("/api/summary"),
+      apiRequest("/api/timer?limit=6"),
+      apiRequest("/api/habits"),
+      apiRequest("/api/tasks?status=todo"),
+      apiRequest("/api/snippets/languages"),
+      apiRequest("/api/stats/priorities"),
+      apiRequest("/api/stats/focus-by-tag?days=30"),
+    ]);
+    populateSnippetLanguages(langsData.languages || []);
     await Promise.all([loadTasks(), loadTrends(), loadVault()]);
     renderSummary(summary);
     renderTimer(timerData);
     renderHabits(habitsData.habits || []);
     populateTimerTasks(openTasksData.tasks || []);
+    renderInsights(prioData.items || [], tagFocusData.items || []);
     pill.textContent = `Connected v${health.version}`;
     pill.className = "status-pill ok";
   } catch (err) {
@@ -727,6 +803,9 @@ function wireEvents() {
     loadTasks().catch((e) => setFeedback(e.message, true));
   });
   $("vault-search").addEventListener("input", () => {
+    loadVault().catch((e) => setFeedback(e.message, true));
+  });
+  $("snippet-lang-filter").addEventListener("change", () => {
     loadVault().catch((e) => setFeedback(e.message, true));
   });
 
