@@ -140,6 +140,20 @@ class StorageHabitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.update_habit(h1.id, name="write docs")
 
+    def test_list_habit_logs_limit_and_validation(self) -> None:
+        h = self.storage.add_habit("Daily code")
+        self.storage.check_habit(h.id, on_date="2026-12-16")
+        self.storage.check_habit(h.id, on_date="2026-12-17")
+        self.storage.check_habit(h.id, on_date="2026-12-18")
+
+        recent = self.storage.list_habit_logs(habit_id=h.id, limit=2)
+        self.assertEqual([log.logged_date for log in recent], ["2026-12-18", "2026-12-17"])
+
+        with self.assertRaises(ValueError):
+            self.storage.list_habit_logs(habit_id=h.id, limit=0)
+        with self.assertRaises(ValueError):
+            self.storage.list_habit_logs(habit_id=h.id, limit=-3)
+
 
 if __name__ == "__main__":
     unittest.main()

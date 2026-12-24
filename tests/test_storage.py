@@ -280,8 +280,20 @@ class StorageTaskTests(unittest.TestCase):
         self.assertEqual(len(cache_results["notes"]), 1)
         self.assertEqual(len(cache_results["habits"]), 1)
 
+        notes_only = self.storage.search_workspace("redis", entity="notes")
+        self.assertEqual(notes_only["tasks"], [])
+        self.assertEqual(len(notes_only["notes"]), 1)
+        self.assertEqual(notes_only["snippets"], [])
+        self.assertEqual(notes_only["habits"], [])
+
+        habits_only = self.storage.search_workspace("cache", entity="habits")
+        self.assertEqual(habits_only["tasks"], [])
+        self.assertEqual(len(habits_only["habits"]), 1)
+
         with self.assertRaises(ValueError):
             self.storage.search_workspace("   ")
+        with self.assertRaises(ValueError):
+            self.storage.search_workspace("redis", entity="unknown")
 
 
 if __name__ == "__main__":

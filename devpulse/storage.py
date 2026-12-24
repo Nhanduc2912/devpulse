@@ -979,21 +979,33 @@ class Storage:
                         counts[tag] = counts.get(tag, 0) + 1
         return sorted(counts.items(), key=lambda item: (-item[1], item[0]))
 
-    def search_workspace(self, query: str) -> dict[str, list[Any]]:
+    def search_workspace(
+        self, query: str, entity: str = "all"
+    ) -> dict[str, list[Any]]:
         """Search tasks, notes, snippets, and habits by case-insensitive substring."""
         cleaned = self._validate_required_str(query, "Search query")
-        needle = f"%{cleaned.lower()}%"
-        with self._connect() as conn:
-            habit_rows = conn.execute(
-                "SELECT id, name, target_per_week, created_at FROM habits "
-                "WHERE LOWER(name) LIKE ? ORDER BY id ASC",
-                (needle,),
-            ).fetchall()
+        valid_entities = {"all", "tasks", "notes", "snippets", "habits"}
+        if entity not in valid_entities:
+            raise ValueError(f"Unsupported search entity: {entity}")
+
+        habits: list[Habit] = []
+        if entity in {"all", "habits"}:
+            needle = f"%{cleaned.lower()}%"
+            with self._connect() as conn:
+                habit_rows = conn.execute(
+                    "SELECT id, name, target_per_week, created_at FROM habits "
+                    "WHERE LOWER(name) LIKE ? ORDER BY id ASC",
+                    (needle,),
+                ).fetchall()
+            habits = [self._row_to_habit(row) for row in habit_rows]
+
         return {
-            "tasks": self.list_tasks(search=cleaned),
-            "notes": self.list_notes(search=cleaned),
-            "snippets": self.list_snippets(search=cleaned),
-            "habits": [self._row_to_habit(row) for row in habit_rows],
+            "tasks": self.list_tasks(search=cleaned) if entity in {"all", "tasks"} else [],
+            "notes": self.list_notes(search=cleaned) if entity in {"all", "notes"} else [],
+            "snippets": (
+                self.list_snippets(search=cleaned) if entity in {"all", "snippets"} else []
+            ),
+            "habits": habits,
         }
 
     @staticmethod
@@ -1123,16 +1135,23 @@ class Storage:
             removed = cursor.rowcount > 0
         return removed, check_date
 
-    def list_habit_logs(self, habit_id: int | None = None) -> list[HabitLog]:
+    def list_habit_logs(
+        self, habit_id: int | None = None, limit: int | None = None
+    ) -> list[HabitLog]:
         """Return habit check-in logs ordered newest date first."""
+        if limit is not None:
+            self._validate_positive_int(limit, "Limit must be positive.")
         query = "SELECT id, habit_id, logged_date, created_at FROM habit_logs"
-        params: tuple[object, ...] = ()
+        params: list[object] = []
         if habit_id is not None:
             query += " WHERE habit_id = ?"
-            params = (habit_id,)
+            params.append(habit_id)
         query += " ORDER BY logged_date DESC, id DESC"
+        if limit is not None:
+            query += " LIMIT ?"
+            params.append(limit)
         with self._connect() as conn:
-            rows = conn.execute(query, params).fetchall()
+            rows = conn.execute(query, tuple(params)).fetchall()
         return [self._row_to_habit_log(row) for row in rows]
 
     @staticmethod
