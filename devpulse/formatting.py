@@ -46,6 +46,25 @@ def truncate_cell(value: object, max_width: int = 48) -> str:
     return text[: max_width - 3] + "..."
 
 
+def format_duration(minutes: int) -> str:
+    """Format a non-negative minute count into a compact human-readable string."""
+    if minutes < 0:
+        raise ValueError("Minutes cannot be negative.")
+    if minutes < 60:
+        return f"{minutes}m"
+    hours, rem = divmod(minutes, 60)
+    return f"{hours}h {rem}m" if rem else f"{hours}h"
+
+
+def render_progress_bar(value: float, total: float, width: int = 12) -> str:
+    """Render an ASCII progress bar like '[######------]'."""
+    if width <= 0:
+        raise ValueError("Progress bar width must be positive.")
+    ratio = 0.0 if total <= 0 else max(0.0, min(1.0, value / total))
+    filled = round(ratio * width)
+    return "[" + ("#" * filled) + ("-" * (width - filled)) + "]"
+
+
 def render_table(
     headers: Sequence[str],
     rows: Iterable[Sequence[object]],

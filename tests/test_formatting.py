@@ -5,7 +5,14 @@ from __future__ import annotations
 import os
 import unittest
 
-from devpulse.formatting import colorize, render_table, supports_color, truncate_cell
+from devpulse.formatting import (
+    colorize,
+    format_duration,
+    render_progress_bar,
+    render_table,
+    supports_color,
+    truncate_cell,
+)
 
 
 class FormattingTests(unittest.TestCase):
@@ -40,6 +47,21 @@ class FormattingTests(unittest.TestCase):
         self.assertIn("ID | Title        | Priority", lines[0])
         self.assertIn("---+--------------+---------", lines[1])
         self.assertIn("1  | Short        | high", lines[2])
+
+    def test_format_duration_and_progress_bar(self) -> None:
+        self.assertEqual(format_duration(0), "0m")
+        self.assertEqual(format_duration(45), "45m")
+        self.assertEqual(format_duration(60), "1h")
+        self.assertEqual(format_duration(135), "2h 15m")
+        with self.assertRaises(ValueError):
+            format_duration(-1)
+
+        self.assertEqual(render_progress_bar(0, 7, width=7), "[-------]")
+        self.assertEqual(render_progress_bar(3, 6, width=10), "[#####-----]")
+        self.assertEqual(render_progress_bar(10, 5, width=6), "[######]")
+        self.assertEqual(render_progress_bar(2, 0, width=4), "[----]")
+        with self.assertRaises(ValueError):
+            render_progress_bar(1, 2, width=0)
 
 
 if __name__ == "__main__":
