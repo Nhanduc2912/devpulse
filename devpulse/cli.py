@@ -13,6 +13,7 @@ from devpulse import __version__
 from devpulse.analytics import (
     build_dashboard_summary,
     compute_daily_stats,
+    compute_focus_by_tag,
     compute_focus_by_task,
     compute_habit_progress,
     compute_priority_breakdown,
@@ -25,9 +26,11 @@ from devpulse.export import (
     SUPPORTED_ENTITIES,
     SUPPORTED_FORMATS,
     export_focus_summary,
+    export_habit_progress,
     export_priority_breakdown,
     export_snapshot,
     export_stats,
+    export_tag_focus,
 )
 from devpulse.formatting import render_table, supports_color
 from devpulse.server import create_server
@@ -267,6 +270,11 @@ def build_parser() -> argparse.ArgumentParser:
     note_list = note_sub.add_parser("list", help="List notes.")
     note_list.add_argument("--tag", default=None, help="Filter notes by tag.")
     note_list.add_argument(
+        "--search",
+        default=None,
+        help="Search notes by title, body, or tags.",
+    )
+    note_list.add_argument(
         "--table",
         action="store_true",
         help="Render notes as an aligned table.",
@@ -406,6 +414,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="Render habit streaks as an aligned table.",
     )
 
+    habit_logs = habit_sub.add_parser(
+        "logs", help="List recent check-in logs for a habit."
+    )
+    habit_logs.add_argument("habit_id", type=int, help="Numeric habit ID.")
+    habit_logs.add_argument(
+        "--limit",
+        type=int,
+        default=20,
+        help="Maximum check-in logs to display (default: 20).",
+    )
+    habit_logs.add_argument(
+        "--table",
+        action="store_true",
+        help="Render check-in logs as an aligned table.",
+    )
+
     habit_rm = habit_sub.add_parser("rm", help="Delete a habit.")
     habit_rm.add_argument("habit_id", type=int, help="Numeric habit ID.")
 
@@ -466,6 +490,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Window end date in YYYY-MM-DD format (default: today UTC).",
     )
     stats_focus.add_argument(
+        "--by-tag",
+        action="store_true",
+        help="Group completed focus time by linked task tag instead of task.",
+    )
+    stats_focus.add_argument(
         "--table",
         action="store_true",
         help="Render focus breakdown as an aligned table.",
@@ -507,6 +536,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--table",
         action="store_true",
         help="Render habit progress as an aligned table.",
+    )
+    _add_export_options(
+        stats_habits,
+        format_help="Optional structured export format (json, csv, md).",
+        output_help="Optional output file path (used with --format).",
     )
 
     stats_export = stats_sub.add_parser("export", help="Export daily, weekly, or trend stats.")
@@ -613,6 +647,12 @@ def build_parser() -> argparse.ArgumentParser:
         "search", help="Search across tasks, notes, snippets, and habits."
     )
     search_parser.add_argument("query", help="Search query string.")
+    search_parser.add_argument(
+        "--entity",
+        choices=["all", "tasks", "notes", "snippets", "habits"],
+        default="all",
+        help="Entity scope to search (default: all).",
+    )
     search_parser.add_argument(
         "--json",
         action="store_true",
@@ -981,7 +1021,7 @@ def _handle_note(args: argparse.Namespace, storage: Storage) -> int:
         print(f"[{note.id}] Saved note: {note.title}{_format_tags(note.tags)}")
         return 0
     if args.note_action == "list":
-        notes = storage.list_notes(tag=args.tag)
+        notes = storage.list_notes(tag=args.tag, search=args.search)
         if not notes:
             print("No notes found.")
             return 0
@@ -1221,6 +1261,26 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
             f"[{habit.id}] Updated habit: {habit.name} (target: {habit.target_per_week}/week)"
         )
         return 0
+    if args.habit_action == "logs":
+        habit = storage.get_habit(args.habit_id)
+        if habit is None:
+            print(f"Habit #{args.habit_id} not found.")
+            return 1
+        try:
+            logs = storage.list_habit_logs(habit_id=args.habit_id, limit=args.limit)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        if not logs:
+            print(f"No check-in logs found for habit #{args.habit_id}.")
+            return 0
+        if args.table:
+            rows = [[log.id, log.logged_date, log.created_at] for log in logs]
+            _print_table(["ID", "Date", "Recorded At"], rows)
+            return 0
+        for log in logs:
+            print(f"#{log.id} {log.logged_date} (recorded {log.created_at})")
+        return 0
     if args.habit_action == "rm":
         if storage.delete_habit(args.habit_id):
             print(f"Deleted habit #{args.habit_id}.")
@@ -1299,6 +1359,31 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
         return 0
     if args.stats_action == "focus":
         try:
+            if args.by_tag:
+                tag_items = compute_focus_by_tag(
+                    storage, days=args.days, end_date=args.end_date
+                )
+                if args.format is not None:
+                    output_path = Path(args.output) if args.output else None
+                    content = export_tag_focus(
+                        tag_items, fmt=args.format, output_path=output_path
+                    )
+                    return _emit_export_result(
+                        content, args.format, "tag focus stats", output_path
+                    )
+                if not tag_items:
+                    print("No completed focus sessions found.")
+                    return 0
+                if args.table:
+                    rows = [
+                        [item.tag, item.sessions, item.minutes]
+                        for item in tag_items
+                    ]
+                    _print_table(["Tag", "Sessions", "Minutes"], rows)
+                    return 0
+                for item in tag_items:
+                    print(f"{item.tag}: {item.minutes}m ({item.sessions} sessions)")
+                return 0
             items = compute_focus_by_task(
                 storage, days=args.days, end_date=args.end_date
             )
@@ -1360,6 +1445,14 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
     if args.stats_action == "habits":
         try:
             items = compute_habit_progress(storage, as_of=args.as_of)
+            if args.format is not None:
+                output_path = Path(args.output) if args.output else None
+                content = export_habit_progress(
+                    items, fmt=args.format, output_path=output_path
+                )
+                return _emit_export_result(
+                    content, args.format, "habit stats", output_path
+                )
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
@@ -1500,7 +1593,7 @@ def _handle_tags(args: argparse.Namespace, storage: Storage) -> int:
 
 def _handle_search(args: argparse.Namespace, storage: Storage) -> int:
     try:
-        results = storage.search_workspace(args.query)
+        results = storage.search_workspace(args.query, entity=args.entity)
     except ValueError as exc:
         print(f"Error: {exc}")
         return 1
@@ -1508,6 +1601,7 @@ def _handle_search(args: argparse.Namespace, storage: Storage) -> int:
     if args.json:
         payload = {
             "query": args.query.strip(),
+            "entity": args.entity,
             "tasks": [asdict(t) for t in results["tasks"]],
             "notes": [asdict(n) for n in results["notes"]],
             "snippets": [asdict(s) for s in results["snippets"]],

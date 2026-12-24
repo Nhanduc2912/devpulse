@@ -264,6 +264,10 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("ID | Title", out)
 
+        code, out = self._run_cli("note", "list", "--search", "persistence")
+        self.assertEqual(code, 0)
+        self.assertIn("Daily log", out)
+
         code, out = self._run_cli("note", "search", "persistence")
         self.assertEqual(code, 0)
         self.assertIn("Daily log", out)
@@ -428,6 +432,15 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("not found", out)
 
+        code, logs_out = self._run_cli("habit", "logs", "1", "--limit", "1", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Date", logs_out)
+        self.assertIn("2026-12-17", logs_out)
+
+        code, missing_logs = self._run_cli("habit", "logs", "999")
+        self.assertEqual(code, 1)
+        self.assertIn("not found", missing_logs)
+
         code, out = self._run_cli("habit", "rm", "1")
         self.assertEqual(code, 0)
         self.assertIn("Deleted habit #1.", out)
@@ -519,6 +532,23 @@ class CliTaskTests(unittest.TestCase):
         code, bad_habits = self._run_cli("stats", "habits", "--as-of", "invalid")
         self.assertEqual(code, 1)
         self.assertIn("Error:", bad_habits)
+
+        code, habits_csv = self._run_cli("stats", "habits", "--format", "csv")
+        self.assertEqual(code, 0)
+        self.assertIn("habit_id,name,weekly_checkins", habits_csv)
+
+        self._run_cli("task", "add", "Tag focus task", "--tags", "api")
+        self._run_cli("timer", "log", "Tag sprint", "--minutes", "30", "--task-id", "3")
+        code, tag_focus_out = self._run_cli("stats", "focus", "--by-tag", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Tag", tag_focus_out)
+        self.assertIn("Sessions", tag_focus_out)
+        self.assertIn("Minutes", tag_focus_out)
+        self.assertIn("api", tag_focus_out)
+
+        code, tag_focus_csv = self._run_cli("stats", "focus", "--by-tag", "--format", "csv")
+        self.assertEqual(code, 0)
+        self.assertIn("tag,sessions,minutes", tag_focus_csv)
 
     def test_export_cli_workflow(self) -> None:
         self._run_cli("task", "add", "Exportable task", "--priority", "high")
@@ -666,6 +696,11 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn('"query": "redis"', json_out)
         self.assertIn('"habits":', json_out)
+
+        code, scoped_out = self._run_cli("search", "redis", "--entity", "snippets")
+        self.assertEqual(code, 0)
+        self.assertIn("[snippet] #1 Redis ping", scoped_out)
+        self.assertNotIn("[task]", scoped_out)
 
         code, empty_out = self._run_cli("search", "nonexistent-needle")
         self.assertEqual(code, 0)
