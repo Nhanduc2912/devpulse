@@ -321,35 +321,24 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             )
             return True
 
-        if path == "/api/stats/focus-by-task":
+        focus_routes = {
+            "/api/stats/focus-by-task": compute_focus_by_task,
+            "/api/stats/focus-by-tag": compute_focus_by_tag,
+        }
+        if path in focus_routes:
             days = self._optional_int_param(query, "days")
-            items = compute_focus_by_task(
-                self.storage, days=days, end_date=end_or_date
-            )
+            items = focus_routes[path](self.storage, days=days, end_date=end_or_date)
             self._send_json(
                 HTTPStatus.OK, {"items": [item.to_dict() for item in items]}
             )
             return True
 
-        if path == "/api/stats/focus-by-tag":
-            days = self._optional_int_param(query, "days")
-            items = compute_focus_by_tag(
-                self.storage, days=days, end_date=end_or_date
-            )
-            self._send_json(
-                HTTPStatus.OK, {"items": [item.to_dict() for item in items]}
-            )
-            return True
-
-        if path == "/api/stats/priorities":
-            items = compute_priority_breakdown(self.storage, as_of=as_of_or_date)
-            self._send_json(
-                HTTPStatus.OK, {"items": [item.to_dict() for item in items]}
-            )
-            return True
-
-        if path == "/api/stats/habits":
-            items = compute_habit_progress(self.storage, as_of=as_of_or_date)
+        as_of_routes = {
+            "/api/stats/priorities": compute_priority_breakdown,
+            "/api/stats/habits": compute_habit_progress,
+        }
+        if path in as_of_routes:
+            items = as_of_routes[path](self.storage, as_of=as_of_or_date)
             self._send_json(
                 HTTPStatus.OK, {"items": [item.to_dict() for item in items]}
             )
@@ -404,26 +393,97 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
 
         return False
 
+    def _handle_static_get(self, path: str) -> bool:
+        if path not in STATIC_FILES:
+            return False
+        filename, content_type = STATIC_FILES[path]
+        asset_path = STATIC_DIR / filename
+        if not asset_path.is_file():
+            self._send_error_json(
+                HTTPStatus.NOT_FOUND, f"Dashboard asset missing: {filename}"
+            )
+            return True
+        self._send_bytes(
+            HTTPStatus.OK,
+            asset_path.read_bytes(),
+            content_type,
+            cache_control="no-cache",
+        )
+        return True
+
+    def _handle_search_or_export_get(
+        self, path: str, query: dict[str, list[str]]
+    ) -> bool:
+        if path == "/api/search":
+            q = self._first_param(query, "q") or ""
+            entity = self._first_param(query, "entity") or "all"
+            results = self.storage.search_workspace(q, entity=entity)
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "query": q,
+                    "entity": entity,
+                    "tasks": [asdict(t) for t in results["tasks"]],
+                    "notes": [asdict(n) for n in results["notes"]],
+                    "snippets": [asdict(s) for s in results["snippets"]],
+                    "habits": [asdict(h) for h in results["habits"]],
+                },
+            )
+            return True
+
+        if path == "/api/tags":
+            entity = self._first_param(query, "entity") or "all"
+            tag_counts = self.storage.count_tags(entity=entity)
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "entity": entity,
+                    "tags": [
+                        {"tag": tag, "count": count} for tag, count in tag_counts
+                    ],
+                },
+            )
+            return True
+
+        if path == "/api/export":
+            fmt = self._first_param(query, "format") or "json"
+            entity = self._first_param(query, "entity") or "all"
+            exported = export_snapshot(self.storage, fmt=fmt, entity=entity)
+            content_type = EXPORT_CONTENT_TYPES[fmt]
+            self._send_bytes(
+                HTTPStatus.OK,
+                exported.encode("utf-8"),
+                content_type,
+                extra_headers={
+                    "Content-Disposition": f'attachment; filename="devpulse-export.{fmt}"'
+                },
+            )
+            return True
+
+        return False
+
+    def _handle_timer_create_post(self, action: str) -> None:
+        data = self._read_json_body()
+        label = self._require_str(data, "label")
+        minutes = self._optional_int(data, "minutes")
+        task_id = self._optional_int(data, "task_id")
+        creator = (
+            self.storage.start_timer if action == "start" else self.storage.log_session
+        )
+        session = creator(
+            label,
+            duration_minutes=25 if minutes is None else minutes,
+            task_id=task_id,
+        )
+        self._send_json(HTTPStatus.CREATED, {"session": asdict(session)})
+
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
 
         try:
-            if path in STATIC_FILES:
-                filename, content_type = STATIC_FILES[path]
-                asset_path = STATIC_DIR / filename
-                if not asset_path.is_file():
-                    self._send_error_json(
-                        HTTPStatus.NOT_FOUND, f"Dashboard asset missing: {filename}"
-                    )
-                    return
-                self._send_bytes(
-                    HTTPStatus.OK,
-                    asset_path.read_bytes(),
-                    content_type,
-                    cache_control="no-cache",
-                )
+            if self._handle_static_get(path):
                 return
 
             if path == "/api/health":
@@ -444,21 +504,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             if self._handle_stats_get(path, query):
                 return
 
-            if path == "/api/search":
-                q = self._first_param(query, "q") or ""
-                entity = self._first_param(query, "entity") or "all"
-                results = self.storage.search_workspace(q, entity=entity)
-                self._send_json(
-                    HTTPStatus.OK,
-                    {
-                        "query": q,
-                        "entity": entity,
-                        "tasks": [asdict(t) for t in results["tasks"]],
-                        "notes": [asdict(n) for n in results["notes"]],
-                        "snippets": [asdict(s) for s in results["snippets"]],
-                        "habits": [asdict(h) for h in results["habits"]],
-                    },
-                )
+            if self._handle_search_or_export_get(path, query):
                 return
 
             if path == "/api/tasks":
@@ -548,35 +594,6 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             if self._handle_single_resource_get(path, query):
                 return
 
-            if path == "/api/tags":
-                entity = self._first_param(query, "entity") or "all"
-                tag_counts = self.storage.count_tags(entity=entity)
-                self._send_json(
-                    HTTPStatus.OK,
-                    {
-                        "entity": entity,
-                        "tags": [
-                            {"tag": tag, "count": count} for tag, count in tag_counts
-                        ],
-                    },
-                )
-                return
-
-            if path == "/api/export":
-                fmt = self._first_param(query, "format") or "json"
-                entity = self._first_param(query, "entity") or "all"
-                exported = export_snapshot(self.storage, fmt=fmt, entity=entity)
-                content_type = EXPORT_CONTENT_TYPES[fmt]
-                self._send_bytes(
-                    HTTPStatus.OK,
-                    exported.encode("utf-8"),
-                    content_type,
-                    extra_headers={
-                        "Content-Disposition": f'attachment; filename="devpulse-export.{fmt}"'
-                    },
-                )
-                return
-
             self._send_error_json(HTTPStatus.NOT_FOUND, f"Unknown endpoint: {path}")
         except ValueError as exc:
             self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
@@ -610,16 +627,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/timer/start":
-                data = self._read_json_body()
-                label = self._require_str(data, "label")
-                minutes = self._optional_int(data, "minutes")
-                task_id = self._optional_int(data, "task_id")
-                session = self.storage.start_timer(
-                    label,
-                    duration_minutes=25 if minutes is None else minutes,
-                    task_id=task_id,
-                )
-                self._send_json(HTTPStatus.CREATED, {"session": asdict(session)})
+                self._handle_timer_create_post("start")
                 return
 
             if path == "/api/timer/stop":
@@ -639,16 +647,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/timer/log":
-                data = self._read_json_body()
-                label = self._require_str(data, "label")
-                minutes = self._optional_int(data, "minutes")
-                task_id = self._optional_int(data, "task_id")
-                session = self.storage.log_session(
-                    label,
-                    duration_minutes=25 if minutes is None else minutes,
-                    task_id=task_id,
-                )
-                self._send_json(HTTPStatus.CREATED, {"session": asdict(session)})
+                self._handle_timer_create_post("log")
                 return
 
             if path == "/api/habits":
