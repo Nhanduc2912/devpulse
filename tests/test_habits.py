@@ -154,6 +154,15 @@ class StorageHabitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.list_habit_logs(habit_id=h.id, limit=-3)
 
+        ranged = self.storage.list_habit_logs(
+            habit_id=h.id, since="2026-12-17", until="2026-12-18"
+        )
+        self.assertEqual([log.logged_date for log in ranged], ["2026-12-18", "2026-12-17"])
+        with self.assertRaises(ValueError):
+            self.storage.list_habit_logs(habit_id=h.id, since="2026-12-19", until="2026-12-17")
+        with self.assertRaises(ValueError):
+            self.storage.list_habit_logs(habit_id=h.id, until="invalid")
+
 
 if __name__ == "__main__":
     unittest.main()

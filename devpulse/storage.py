@@ -231,6 +231,16 @@ class Storage:
         return datetime.now(timezone.utc).date()
 
     @staticmethod
+    def _validate_date_range(
+        since: str | None, until: str | None
+    ) -> tuple[str | None, str | None]:
+        parsed_since = Storage._parse_iso_date(since, field_name="since date")
+        parsed_until = Storage._parse_iso_date(until, field_name="until date")
+        if parsed_since and parsed_until and parsed_since > parsed_until:
+            raise ValueError("Start date (since) cannot be after end date (until).")
+        return parsed_since, parsed_until
+
+    @staticmethod
     def _parse_due_date(due_date: str | None) -> str | None:
         return Storage._parse_iso_date(due_date, field_name="due date")
 
@@ -661,18 +671,29 @@ class Storage:
         *,
         status: str | None = None,
         task_id: int | None = None,
+        since: str | None = None,
+        until: str | None = None,
     ) -> list[FocusSession]:
         """Return recent focus sessions ordered newest first, optionally filtered."""
         if limit <= 0:
             raise ValueError("Limit must be positive.")
         if status is not None and status not in {"running", "completed", "stopped"}:
             raise ValueError(f"Invalid session status: {status}")
+        parsed_since, parsed_until = self._validate_date_range(since, until)
 
         exact_filters: list[tuple[str, object]] = []
         if status is not None:
             exact_filters.append(("status = ?", status))
         if task_id is not None:
             exact_filters.append(("task_id = ?", task_id))
+        if parsed_since is not None:
+            exact_filters.append(
+                ("SUBSTR(COALESCE(ended_at, started_at), 1, 10) >= ?", parsed_since)
+            )
+        if parsed_until is not None:
+            exact_filters.append(
+                ("SUBSTR(COALESCE(ended_at, started_at), 1, 10) <= ?", parsed_until)
+            )
 
         query, params = self._build_filtered_query(
             "SELECT id, label, task_id, duration_minutes, started_at, ended_at, status FROM focus_sessions",
@@ -1166,22 +1187,36 @@ class Storage:
         return removed, check_date
 
     def list_habit_logs(
-        self, habit_id: int | None = None, limit: int | None = None
+        self,
+        habit_id: int | None = None,
+        limit: int | None = None,
+        *,
+        since: str | None = None,
+        until: str | None = None,
     ) -> list[HabitLog]:
         """Return habit check-in logs ordered newest date first."""
         if limit is not None:
             self._validate_positive_int(limit, "Limit must be positive.")
-        query = "SELECT id, habit_id, logged_date, created_at FROM habit_logs"
-        params: list[object] = []
+        parsed_since, parsed_until = self._validate_date_range(since, until)
+        exact_filters: list[tuple[str, object]] = []
         if habit_id is not None:
-            query += " WHERE habit_id = ?"
-            params.append(habit_id)
-        query += " ORDER BY logged_date DESC, id DESC"
+            exact_filters.append(("habit_id = ?", habit_id))
+        if parsed_since is not None:
+            exact_filters.append(("logged_date >= ?", parsed_since))
+        if parsed_until is not None:
+            exact_filters.append(("logged_date <= ?", parsed_until))
+
+        order_clause = "ORDER BY logged_date DESC, id DESC"
         if limit is not None:
-            query += " LIMIT ?"
-            params.append(limit)
+            order_clause += " LIMIT ?"
+        query, params = self._build_filtered_query(
+            "SELECT id, habit_id, logged_date, created_at FROM habit_logs",
+            order_clause,
+            exact_filters=exact_filters,
+        )
+        exec_params = (*params, limit) if limit is not None else params
         with self._connect() as conn:
-            rows = conn.execute(query, tuple(params)).fetchall()
+            rows = conn.execute(query, exec_params).fetchall()
         return [self._row_to_habit_log(row) for row in rows]
 
     @staticmethod

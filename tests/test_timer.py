@@ -102,6 +102,40 @@ class StorageTimerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.update_session(session.id, task_id=9999)
 
+    def test_list_sessions_date_range_filtering(self) -> None:
+        import sqlite3
+
+        s1 = self.storage.log_session("Day 1", duration_minutes=20)
+        s2 = self.storage.log_session("Day 2", duration_minutes=25)
+        s3 = self.storage.log_session("Day 3", duration_minutes=30)
+
+        conn = sqlite3.connect(self.storage.db_path)
+        conn.execute(
+            "UPDATE focus_sessions SET started_at = '2026-12-10T10:00:00+00:00', "
+            "ended_at = '2026-12-10T10:20:00+00:00' WHERE id = ?",
+            (s1.id,),
+        )
+        conn.execute(
+            "UPDATE focus_sessions SET started_at = '2026-12-15T10:00:00+00:00', "
+            "ended_at = '2026-12-15T10:25:00+00:00' WHERE id = ?",
+            (s2.id,),
+        )
+        conn.execute(
+            "UPDATE focus_sessions SET started_at = '2026-12-20T10:00:00+00:00', "
+            "ended_at = '2026-12-20T10:30:00+00:00' WHERE id = ?",
+            (s3.id,),
+        )
+        conn.commit()
+        conn.close()
+
+        mid = self.storage.list_sessions(since="2026-12-12", until="2026-12-18")
+        self.assertEqual([s.id for s in mid], [s2.id])
+
+        with self.assertRaises(ValueError):
+            self.storage.list_sessions(since="2026-12-20", until="2026-12-10")
+        with self.assertRaises(ValueError):
+            self.storage.list_sessions(since="bad-date")
+
 
 if __name__ == "__main__":
     unittest.main()
