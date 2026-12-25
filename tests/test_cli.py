@@ -528,6 +528,8 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("ID | Habit", habits_table)
         self.assertIn("Progress", habits_table)
+        self.assertIn("Bar", habits_table)
+        self.assertIn("[#---------]", habits_table)
 
         code, bad_habits = self._run_cli("stats", "habits", "--as-of", "invalid")
         self.assertEqual(code, 1)

@@ -32,7 +32,7 @@ from devpulse.export import (
     export_stats,
     export_tag_focus,
 )
-from devpulse.formatting import render_table, supports_color
+from devpulse.formatting import render_progress_bar, render_table, supports_color
 from devpulse.server import create_server
 from devpulse.storage import _UNSET, Storage
 
@@ -1314,6 +1314,39 @@ def _print_stats_overview(header: str, stats: object, habit_line: str) -> None:
     print(f"  {habit_line}")
 
 
+def _maybe_export_stats_items(
+    args: argparse.Namespace,
+    items: Sequence[object],
+    exporter: object,
+    label: str,
+) -> int | None:
+    if args.format is None:
+        return None
+    output_path = Path(args.output) if args.output else None
+    content = exporter(items, fmt=args.format, output_path=output_path)  # type: ignore[operator]
+    return _emit_export_result(content, args.format, label, output_path)
+
+
+def _render_stats_items(
+    items: Sequence[object],
+    *,
+    use_table: bool,
+    headers: Sequence[str],
+    row_builder: object,
+    line_builder: object,
+    empty_message: str | None = None,
+) -> int:
+    if not items and empty_message is not None:
+        print(empty_message)
+        return 0
+    if use_table:
+        _print_table(headers, [row_builder(item) for item in items])  # type: ignore[operator]
+        return 0
+    for item in items:
+        print(line_builder(item))  # type: ignore[operator]
+    return 0
+
+
 def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
     if args.stats_action == "daily":
         try:
@@ -1363,126 +1396,106 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
                 tag_items = compute_focus_by_tag(
                     storage, days=args.days, end_date=args.end_date
                 )
-                if args.format is not None:
-                    output_path = Path(args.output) if args.output else None
-                    content = export_tag_focus(
-                        tag_items, fmt=args.format, output_path=output_path
-                    )
-                    return _emit_export_result(
-                        content, args.format, "tag focus stats", output_path
-                    )
-                if not tag_items:
-                    print("No completed focus sessions found.")
-                    return 0
-                if args.table:
-                    rows = [
-                        [item.tag, item.sessions, item.minutes]
-                        for item in tag_items
-                    ]
-                    _print_table(["Tag", "Sessions", "Minutes"], rows)
-                    return 0
-                for item in tag_items:
-                    print(f"{item.tag}: {item.minutes}m ({item.sessions} sessions)")
-                return 0
+                exported = _maybe_export_stats_items(
+                    args, tag_items, export_tag_focus, "tag focus stats"
+                )
+                if exported is not None:
+                    return exported
+                return _render_stats_items(
+                    tag_items,
+                    use_table=args.table,
+                    headers=["Tag", "Sessions", "Minutes"],
+                    row_builder=lambda item: [item.tag, item.sessions, item.minutes],
+                    line_builder=lambda item: f"{item.tag}: {item.minutes}m ({item.sessions} sessions)",
+                    empty_message="No completed focus sessions found.",
+                )
             items = compute_focus_by_task(
                 storage, days=args.days, end_date=args.end_date
             )
-            if args.format is not None:
-                output_path = Path(args.output) if args.output else None
-                content = export_focus_summary(
-                    items, fmt=args.format, output_path=output_path
-                )
-                return _emit_export_result(content, args.format, "focus stats", output_path)
+            exported = _maybe_export_stats_items(
+                args, items, export_focus_summary, "focus stats"
+            )
+            if exported is not None:
+                return exported
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
-        if not items:
-            print("No completed focus sessions found.")
-            return 0
-        if args.table:
-            rows = [
-                [
-                    f"#{item.task_id}" if item.task_id is not None else "-",
-                    item.title,
-                    item.sessions,
-                    item.minutes,
-                ]
-                for item in items
-            ]
-            _print_table(["Task", "Title", "Sessions", "Minutes"], rows)
-            return 0
-        for item in items:
-            prefix = f"#{item.task_id} " if item.task_id is not None else ""
-            print(f"{prefix}{item.title}: {item.minutes}m ({item.sessions} sessions)")
-        return 0
+        return _render_stats_items(
+            items,
+            use_table=args.table,
+            headers=["Task", "Title", "Sessions", "Minutes"],
+            row_builder=lambda item: [
+                f"#{item.task_id}" if item.task_id is not None else "-",
+                item.title,
+                item.sessions,
+                item.minutes,
+            ],
+            line_builder=lambda item: (
+                f"{f'#{item.task_id} ' if item.task_id is not None else ''}"
+                f"{item.title}: {item.minutes}m ({item.sessions} sessions)"
+            ),
+            empty_message="No completed focus sessions found.",
+        )
     if args.stats_action == "priorities":
         try:
             items = compute_priority_breakdown(storage, as_of=args.as_of)
-            if args.format is not None:
-                output_path = Path(args.output) if args.output else None
-                content = export_priority_breakdown(
-                    items, fmt=args.format, output_path=output_path
-                )
-                return _emit_export_result(
-                    content, args.format, "priority stats", output_path
-                )
+            exported = _maybe_export_stats_items(
+                args, items, export_priority_breakdown, "priority stats"
+            )
+            if exported is not None:
+                return exported
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
-        if args.table:
-            rows = [
-                [item.priority, item.open, item.done, item.overdue, item.total]
-                for item in items
-            ]
-            _print_table(["Priority", "Open", "Done", "Overdue", "Total"], rows)
-            return 0
-        for item in items:
-            print(
+        return _render_stats_items(
+            items,
+            use_table=args.table,
+            headers=["Priority", "Open", "Done", "Overdue", "Total"],
+            row_builder=lambda item: [
+                item.priority,
+                item.open,
+                item.done,
+                item.overdue,
+                item.total,
+            ],
+            line_builder=lambda item: (
                 f"{item.priority}: {item.open} open ({item.overdue} overdue), "
                 f"{item.done} done (total: {item.total})"
-            )
-        return 0
+            ),
+        )
     if args.stats_action == "habits":
         try:
             items = compute_habit_progress(storage, as_of=args.as_of)
-            if args.format is not None:
-                output_path = Path(args.output) if args.output else None
-                content = export_habit_progress(
-                    items, fmt=args.format, output_path=output_path
-                )
-                return _emit_export_result(
-                    content, args.format, "habit stats", output_path
-                )
+            exported = _maybe_export_stats_items(
+                args, items, export_habit_progress, "habit stats"
+            )
+            if exported is not None:
+                return exported
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
-        if not items:
-            print("No habits found.")
-            return 0
-        if args.table:
-            rows = [
-                [
-                    item.habit_id,
-                    item.name,
-                    f"{item.weekly_checkins}/{item.target_per_week}",
-                    f"{item.completion_pct}%",
-                    "on-track" if item.on_track else f"{item.remaining} left",
-                    f"{item.current_streak}d",
-                ]
-                for item in items
-            ]
-            _print_table(
-                ["ID", "Habit", "Week", "Progress", "Status", "Streak"], rows
-            )
-            return 0
-        for item in items:
-            status_text = "on-track" if item.on_track else f"{item.remaining} left"
-            print(
+        return _render_stats_items(
+            items,
+            use_table=args.table,
+            headers=["ID", "Habit", "Week", "Progress", "Bar", "Status", "Streak"],
+            row_builder=lambda item: [
+                item.habit_id,
+                item.name,
+                f"{item.weekly_checkins}/{item.target_per_week}",
+                f"{item.completion_pct}%",
+                render_progress_bar(item.weekly_checkins, item.habit.target_per_week if hasattr(item, "habit") else item.target_per_week, width=10),
+                "on-track" if item.on_track else f"{item.remaining} left",
+                f"{item.current_streak}d",
+            ],
+            line_builder=lambda item: (
                 f"#{item.habit_id} {item.name}: "
                 f"{item.weekly_checkins}/{item.target_per_week} "
-                f"({item.completion_pct}%, {status_text}) [streak: {item.current_streak}d]"
-            )
-        return 0
+                f"({item.completion_pct}%, "
+                f"{'on-track' if item.on_track else f'{item.remaining} left'}) "
+                f"[streak: {item.current_streak}d]"
+            ),
+            empty_message="No habits found.",
+        )
     if args.stats_action == "export":
         try:
             if args.period == "daily":
