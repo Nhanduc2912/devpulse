@@ -18,6 +18,7 @@ from devpulse.analytics import (
     compute_focus_by_task,
     compute_habit_progress,
     compute_priority_breakdown,
+    compute_tag_breakdown,
     compute_trend_stats,
     compute_weekly_stats,
 )
@@ -324,6 +325,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         focus_routes = {
             "/api/stats/focus-by-task": compute_focus_by_task,
             "/api/stats/focus-by-tag": compute_focus_by_tag,
+            "/api/stats/tags": compute_tag_breakdown,
         }
         if path in focus_routes:
             days = self._optional_int_param(query, "days")
@@ -359,7 +361,12 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 return True
             if action == "logs":
                 limit = self._parse_int_param(query, "limit", 30)
-                logs = self.storage.list_habit_logs(habit_id=habit_id, limit=limit)
+                logs = self.storage.list_habit_logs(
+                    habit_id=habit_id,
+                    limit=limit,
+                    since=self._first_param(query, "since"),
+                    until=self._first_param(query, "until"),
+                )
                 self._send_json(
                     HTTPStatus.OK,
                     {"habit_id": habit_id, "logs": [asdict(log) for log in logs]},
@@ -536,6 +543,8 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     limit=limit,
                     status=status_filter,
                     task_id=task_id_filter,
+                    since=self._first_param(query, "since"),
+                    until=self._first_param(query, "until"),
                 )
                 self._send_json(
                     HTTPStatus.OK,
@@ -619,6 +628,21 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 self._drain_request_body()
                 deleted = self.storage.clear_completed_tasks()
                 self._send_json(HTTPStatus.OK, {"deleted": deleted})
+                return
+
+            if path == "/api/tags/rename":
+                data = self._read_json_body()
+                old_tag = self._require_str(data, "old_tag")
+                new_tag = self._require_str(data, "new_tag")
+                updated = self.storage.rename_tag(old_tag, new_tag)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "old_tag": old_tag.strip().lower(),
+                        "new_tag": new_tag.strip().lower(),
+                        "updated": updated,
+                    },
+                )
                 return
 
             task_match = self._parse_resource_path(path, "tasks")

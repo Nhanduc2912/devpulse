@@ -129,6 +129,16 @@ class ServerApiTests(unittest.TestCase):
         status, bad_habit_stats = self._request_json("/api/stats/habits?as_of=bad")
         self.assertEqual(status, 400)
 
+        t_tagged = self.storage.add_task("Tagged task", tags="api,core")
+        self.storage.log_session("Tagged sprint", duration_minutes=15, task_id=t_tagged.id)
+        status, tag_stats = self._request_json("/api/stats/tags?days=7")
+        self.assertEqual(status, 200)
+        self.assertEqual(tag_stats["items"][0]["tag"], "api")
+        self.assertEqual(tag_stats["items"][0]["focus_minutes"], 15)
+
+        status, bad_tag_stats = self._request_json("/api/stats/tags?days=0")
+        self.assertEqual(status, 400)
+
     def test_task_crud_and_filtering_endpoints(self) -> None:
         status, created = self._request_json(
             "/api/tasks",
@@ -285,6 +295,11 @@ class ServerApiTests(unittest.TestCase):
         status, bad_timer = self._request_json("/api/timer?status=invalid")
         self.assertEqual(status, 400)
 
+        status, bad_timer_range = self._request_json(
+            "/api/timer?since=2026-12-25&until=2026-12-01"
+        )
+        self.assertEqual(status, 400)
+
         logged_id = logged["session"]["id"]
         status, single_timer = self._request_json(f"/api/timer/{logged_id}")
         self.assertEqual(status, 200)
@@ -367,6 +382,17 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(habit_logs["logs"][0]["logged_date"], "2026-12-19")
 
         status, bad_logs_limit = self._request_json(f"/api/habits/{habit_id}/logs?limit=0")
+        self.assertEqual(status, 400)
+
+        status, ranged_logs = self._request_json(
+            f"/api/habits/{habit_id}/logs?since=2026-12-19&until=2026-12-19"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(len(ranged_logs["logs"]), 1)
+
+        status, bad_logs_range = self._request_json(
+            f"/api/habits/{habit_id}/logs?since=2026-12-20&until=2026-12-10"
+        )
         self.assertEqual(status, 400)
 
         status, missing_logs = self._request_json("/api/habits/9999/logs")
@@ -497,6 +523,21 @@ class ServerApiTests(unittest.TestCase):
             task_tags["tags"], [{"tag": "api", "count": 1}, {"tag": "cli", "count": 1}]
         )
         status, bad_tags_entity = self._request_json("/api/tags?entity=invalid")
+        self.assertEqual(status, 400)
+
+        status, renamed_tags = self._request_json(
+            "/api/tags/rename",
+            method="POST",
+            body={"old_tag": "cli", "new_tag": "terminal"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(renamed_tags["updated"]["total"], 1)
+
+        status, bad_rename = self._request_json(
+            "/api/tags/rename",
+            method="POST",
+            body={"old_tag": "terminal", "new_tag": "terminal"},
+        )
         self.assertEqual(status, 400)
 
         # Workspace search endpoint
