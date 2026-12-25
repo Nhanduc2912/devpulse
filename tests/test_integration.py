@@ -611,6 +611,85 @@ class DevPulseIntegrationTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=2)
 
+    def test_tag_breakdown_rename_and_date_range_round_trip(self) -> None:
+        self.assertEqual(
+            self._run("task", "add", "Refactor auth", "--tags", "legacy,backend")[0], 0
+        )
+        self.assertEqual(
+            self._run("note", "add", "Auth notes", "--tags", "legacy")[0], 0
+        )
+        self.assertEqual(
+            self._run(
+                "snippet",
+                "add",
+                "JWT check",
+                "--lang",
+                "python",
+                "--code",
+                "return True",
+                "--tags",
+                "legacy",
+            )[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("timer", "log", "Auth audit", "--minutes", "25", "--task-id", "1")[0],
+            0,
+        )
+        self.assertEqual(self._run("habit", "add", "Daily review", "--target", "5")[0], 0)
+        self.assertEqual(self._run("habit", "check", "1", "--date", "2026-12-16")[0], 0)
+        self.assertEqual(self._run("habit", "check", "1", "--date", "2026-12-18")[0], 0)
+
+        code, tag_stats_md = self._run("stats", "tags", "--format", "md")
+        self.assertEqual(code, 0)
+        self.assertIn("- legacy: 1 open / 0 done tasks, 1 notes, 1 snippets, 25m focus", tag_stats_md)
+
+        code, rename_out = self._run("tags", "--rename", "legacy", "auth-v2")
+        self.assertEqual(code, 0)
+        self.assertIn("across 3 items", rename_out)
+
+        code, logs_out = self._run(
+            "habit", "logs", "1", "--since", "2026-12-17", "--until", "2026-12-19"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("2026-12-18", logs_out)
+        self.assertNotIn("2026-12-16", logs_out)
+
+        storage = Storage(Config.from_env().db_path)
+        server = create_server(storage, host="127.0.0.1", port=0, quiet=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with urlopen(f"{base}/api/stats/tags", timeout=5) as resp:
+                tag_items = json.loads(resp.read().decode("utf-8"))["items"]
+                self.assertEqual(tag_items[0]["tag"], "auth-v2")
+                self.assertEqual(tag_items[0]["total_items"], 3)
+                self.assertEqual(tag_items[0]["focus_minutes"], 25)
+
+            rename_req = Request(
+                f"{base}/api/tags/rename",
+                data=json.dumps({"old_tag": "auth-v2", "new_tag": "security"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urlopen(rename_req, timeout=5) as resp:
+                rename_payload = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(rename_payload["updated"]["total"], 3)
+
+            with urlopen(
+                f"{base}/api/habits/1/logs?since=2026-12-15&until=2026-12-17", timeout=5
+            ) as resp:
+                logs_payload = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(
+                    [entry["logged_date"] for entry in logs_payload["logs"]],
+                    ["2026-12-16"],
+                )
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
 
 if __name__ == "__main__":
     unittest.main()
