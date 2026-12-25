@@ -138,10 +138,7 @@ def _series_to_dict(stats: WeeklyStats | TrendStats) -> dict[str, Any]:
 
 
 def _resolve_date(raw_date: str | None) -> date:
-    parsed = Storage._parse_iso_date(raw_date, field_name="date")
-    if parsed is not None:
-        return date.fromisoformat(parsed)
-    return datetime.now(timezone.utc).date()
+    return Storage.resolve_date(raw_date, field_name="date")
 
 
 def _date_part(iso_timestamp: str | None) -> str | None:

@@ -295,6 +295,15 @@ class StorageTaskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.search_workspace("redis", entity="unknown")
 
+    def test_resolve_date_helper(self) -> None:
+        from datetime import date, datetime, timezone
+
+        self.assertEqual(Storage.resolve_date("2026-12-25"), date(2026, 12, 25))
+        self.assertEqual(Storage.resolve_date("  "), datetime.now(timezone.utc).date())
+        self.assertEqual(Storage.resolve_date(None), datetime.now(timezone.utc).date())
+        with self.assertRaises(ValueError):
+            Storage.resolve_date("2026-13-01", field_name="target date")
+
 
 if __name__ == "__main__":
     unittest.main()

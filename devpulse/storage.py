@@ -223,6 +223,14 @@ class Storage:
         return cleaned
 
     @staticmethod
+    def resolve_date(raw: str | None, field_name: str = "date") -> date:
+        """Parse an optional ISO YYYY-MM-DD date or fall back to today (UTC)."""
+        parsed = Storage._parse_iso_date(raw, field_name=field_name)
+        if parsed is not None:
+            return date.fromisoformat(parsed)
+        return datetime.now(timezone.utc).date()
+
+    @staticmethod
     def _parse_due_date(due_date: str | None) -> str | None:
         return Storage._parse_iso_date(due_date, field_name="due date")
 
@@ -422,12 +430,7 @@ class Storage:
         if priority is not None:
             exact_filters.append(("priority = ?", self._validate_priority(priority)))
         if overdue or due_within is not None:
-            parsed_as_of = self._parse_iso_date(as_of, field_name="date")
-            ref_date = (
-                date.fromisoformat(parsed_as_of)
-                if parsed_as_of
-                else datetime.now(timezone.utc).date()
-            )
+            ref_date = self.resolve_date(as_of, field_name="date")
             ref_day = ref_date.isoformat()
             exact_filters.append(("status != ?", "done"))
             if overdue:
@@ -1107,8 +1110,7 @@ class Storage:
         """Record a habit check-in for a date (default: today UTC). Returns (created, date)."""
         if self.get_habit(habit_id) is None:
             raise ValueError(f"Habit #{habit_id} not found.")
-        parsed = self._parse_iso_date(on_date, field_name="check-in date")
-        check_date = parsed or datetime.now(timezone.utc).date().isoformat()
+        check_date = self.resolve_date(on_date, field_name="check-in date").isoformat()
         created_at = self._now_iso()
         with self._connect() as conn:
             cursor = conn.execute(
@@ -1125,8 +1127,7 @@ class Storage:
         """Remove a habit check-in for a date (default: today UTC). Returns (removed, date)."""
         if self.get_habit(habit_id) is None:
             raise ValueError(f"Habit #{habit_id} not found.")
-        parsed = self._parse_iso_date(on_date, field_name="check-in date")
-        check_date = parsed or datetime.now(timezone.utc).date().isoformat()
+        check_date = self.resolve_date(on_date, field_name="check-in date").isoformat()
         with self._connect() as conn:
             cursor = conn.execute(
                 "DELETE FROM habit_logs WHERE habit_id = ? AND logged_date = ?",
@@ -1205,15 +1206,13 @@ class Storage:
         habit = self.get_habit(habit_id)
         if habit is None:
             raise ValueError(f"Habit #{habit_id} not found.")
-        parsed = self._parse_iso_date(as_of, field_name="date")
-        ref_date = date.fromisoformat(parsed) if parsed else datetime.now(timezone.utc).date()
+        ref_date = self.resolve_date(as_of, field_name="date")
         logs = self.list_habit_logs(habit_id=habit_id)
         return self._compute_habit_streak(habit, (log.logged_date for log in logs), ref_date)
 
     def list_habit_streaks(self, as_of: str | None = None) -> list[HabitStreak]:
         """Compute streak metrics for all tracked habits."""
-        parsed = self._parse_iso_date(as_of, field_name="date")
-        ref_date = date.fromisoformat(parsed) if parsed else datetime.now(timezone.utc).date()
+        ref_date = self.resolve_date(as_of, field_name="date")
         habits = self.list_habits()
         if not habits:
             return []
