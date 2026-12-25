@@ -15,6 +15,7 @@ from devpulse.analytics import (
     compute_focus_by_task,
     compute_habit_progress,
     compute_priority_breakdown,
+    compute_tag_breakdown,
     compute_trend_stats,
     compute_weekly_stats,
 )
@@ -24,6 +25,7 @@ from devpulse.export import (
     export_priority_breakdown,
     export_snapshot,
     export_stats,
+    export_tag_breakdown,
     export_tag_focus,
 )
 from devpulse.storage import Storage
@@ -175,6 +177,34 @@ class ExportTests(unittest.TestCase):
             export_tag_focus(tag_items, fmt="xml")
         with self.assertRaises(ValueError):
             export_habit_progress(habit_items, fmt="yaml")
+
+    def test_export_tag_breakdown_formats(self) -> None:
+        items = compute_tag_breakdown(self.storage)
+        json_out = json.loads(export_tag_breakdown(items, fmt="json"))
+        self.assertEqual(json_out["items"][0]["tag"], "cli")
+        self.assertEqual(json_out["items"][0]["focus_minutes"], 25)
+
+        csv_rows = list(csv.reader(io.StringIO(export_tag_breakdown(items, fmt="csv"))))
+        self.assertEqual(
+            csv_rows[0],
+            [
+                "tag",
+                "tasks_open",
+                "tasks_done",
+                "notes",
+                "snippets",
+                "focus_minutes",
+                "total_items",
+            ],
+        )
+        self.assertEqual(csv_rows[1][0], "cli")
+
+        md_out = export_tag_breakdown(items, fmt="md")
+        self.assertIn("# Tag Activity Breakdown", md_out)
+        self.assertIn("- cli: 1 open / 0 done tasks", md_out)
+
+        with self.assertRaises(ValueError):
+            export_tag_breakdown(items, fmt="xml")
 
 
 if __name__ == "__main__":

@@ -8,12 +8,13 @@ import json
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Iterable, Sequence
 
 from devpulse.analytics import (
     DailyStats,
     HabitProgress,
     PriorityBreakdown,
+    TagActivitySummary,
     TagFocusSummary,
     TaskFocusSummary,
     TrendStats,
@@ -431,6 +432,53 @@ def export_habit_progress(
                 f"- #{item.habit_id} {item.name}: "
                 f"{item.weekly_checkins}/{item.target_per_week} "
                 f"({item.completion_pct}%, {status}) [streak: {item.current_streak}d]"
+            )
+        content = "\n".join(lines) + "\n"
+
+    return _write_if_requested(content, output_path)
+
+
+def export_tag_breakdown(
+    items: Sequence[TagActivitySummary],
+    fmt: str = "json",
+    output_path: Path | None = None,
+) -> str:
+    """Export cross-entity tag activity breakdown in json, csv, or md format."""
+    _validate_format(fmt)
+    if fmt == "json":
+        content = _items_to_json(items)
+    elif fmt == "csv":
+        content = _rows_to_csv(
+            [
+                "tag",
+                "tasks_open",
+                "tasks_done",
+                "notes",
+                "snippets",
+                "focus_minutes",
+                "total_items",
+            ],
+            [
+                [
+                    item.tag,
+                    item.tasks_open,
+                    item.tasks_done,
+                    item.notes,
+                    item.snippets,
+                    item.focus_minutes,
+                    item.total_items,
+                ]
+                for item in items
+            ],
+        )
+    else:
+        lines = ["# Tag Activity Breakdown", ""]
+        if not items:
+            lines.append("- _None_")
+        for item in items:
+            lines.append(
+                f"- {item.tag}: {item.tasks_open} open / {item.tasks_done} done tasks, "
+                f"{item.notes} notes, {item.snippets} snippets, {item.focus_minutes}m focus"
             )
         content = "\n".join(lines) + "\n"
 
