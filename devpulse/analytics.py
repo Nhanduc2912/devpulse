@@ -131,6 +131,23 @@ class HabitProgress:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class TagActivitySummary:
+    """Cross-entity item counts and focus minutes aggregated by tag."""
+
+    tag: str
+    tasks_open: int
+    tasks_done: int
+    notes: int
+    snippets: int
+    focus_minutes: int
+    total_items: int
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize tag activity summary to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
 def _series_to_dict(stats: WeeklyStats | TrendStats) -> dict[str, Any]:
     payload = asdict(stats)
     payload["days"] = [day.to_dict() for day in stats.days]
@@ -437,6 +454,57 @@ def compute_habit_progress(
             )
         )
     return results
+
+
+def compute_tag_breakdown(
+    storage: Storage,
+    days: int | None = None,
+    end_date: str | None = None,
+) -> list[TagActivitySummary]:
+    """Aggregate open/done tasks, notes, snippets, and focus minutes per tag."""
+    sessions = _completed_sessions_in_window(storage, days=days, end_date=end_date)
+    tasks = storage.list_tasks()
+    tasks_by_id = {task.id: task for task in tasks}
+
+    # [tasks_open, tasks_done, notes, snippets, focus_minutes]
+    buckets: dict[str, list[int]] = {}
+
+    def _bucket(tag_name: str) -> list[int]:
+        return buckets.setdefault(tag_name, [0, 0, 0, 0, 0])
+
+    for task in tasks:
+        slot = 1 if task.status == "done" else 0
+        for tag in task.tags:
+            _bucket(tag)[slot] += 1
+
+    for note in storage.list_notes():
+        for tag in note.tags:
+            _bucket(tag)[2] += 1
+
+    for snippet in storage.list_snippets():
+        for tag in snippet.tags:
+            _bucket(tag)[3] += 1
+
+    for session in sessions:
+        if session.task_id is None or session.task_id not in tasks_by_id:
+            continue
+        for tag in tasks_by_id[session.task_id].tags:
+            _bucket(tag)[4] += session.duration_minutes
+
+    summaries = [
+        TagActivitySummary(
+            tag=tag,
+            tasks_open=vals[0],
+            tasks_done=vals[1],
+            notes=vals[2],
+            snippets=vals[3],
+            focus_minutes=vals[4],
+            total_items=vals[0] + vals[1] + vals[2] + vals[3],
+        )
+        for tag, vals in buckets.items()
+    ]
+    summaries.sort(key=lambda item: (-item.focus_minutes, -item.total_items, item.tag))
+    return summaries
 
 
 def build_dashboard_summary(

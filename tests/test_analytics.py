@@ -15,6 +15,7 @@ from devpulse.analytics import (
     compute_focus_by_task,
     compute_habit_progress,
     compute_priority_breakdown,
+    compute_tag_breakdown,
     compute_trend_stats,
     compute_weekly_stats,
 )
@@ -231,6 +232,28 @@ class AnalyticsTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             compute_focus_by_tag(self.storage, days=0)
+
+    def test_compute_tag_breakdown(self) -> None:
+        t1 = self.storage.add_task("API design", tags="api,backend")
+        t2 = self.storage.add_task("API docs", tags="api,docs")
+        self.storage.complete_task(t2.id)
+        self.storage.log_session("API coding", duration_minutes=40, task_id=t1.id)
+        self.storage.add_note("Doc notes", tags="docs")
+        self.storage.add_snippet("Helper", language="python", code="pass", tags="backend")
+
+        breakdown = compute_tag_breakdown(self.storage)
+        by_tag = {item.tag: item for item in breakdown}
+        self.assertEqual(breakdown[0].tag, "api")
+        self.assertEqual(by_tag["api"].tasks_open, 1)
+        self.assertEqual(by_tag["api"].tasks_done, 1)
+        self.assertEqual(by_tag["api"].focus_minutes, 40)
+        self.assertEqual(by_tag["api"].total_items, 2)
+        self.assertEqual(by_tag["docs"].notes, 1)
+        self.assertEqual(by_tag["backend"].snippets, 1)
+        self.assertEqual(by_tag["backend"].to_dict()["focus_minutes"], 40)
+
+        with self.assertRaises(ValueError):
+            compute_tag_breakdown(self.storage, days=0)
 
 
 if __name__ == "__main__":
