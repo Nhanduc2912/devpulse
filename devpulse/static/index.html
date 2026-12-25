@@ -40,6 +40,38 @@
       <p id="live-feedback" class="live-feedback" role="status" aria-live="polite"></p>
     </div>
 
+    <section aria-labelledby="workspace-search-heading" class="section-block card">
+      <div class="card-header">
+        <h2 id="workspace-search-heading">Global Workspace Search</h2>
+        <span class="muted">Search across tasks, notes, snippets, and habits</span>
+      </div>
+      <search>
+        <form id="workspace-search-form" class="form-row">
+          <div class="field field-grow">
+            <label for="workspace-search-input">Query</label>
+            <input id="workspace-search-input" name="q" type="search" required placeholder="Search by title, tag, code, or habit">
+          </div>
+          <div class="field">
+            <label for="workspace-search-entity">Scope</label>
+            <select id="workspace-search-entity" name="entity">
+              <option value="all" selected>All entities</option>
+              <option value="tasks">Tasks</option>
+              <option value="notes">Notes</option>
+              <option value="snippets">Snippets</option>
+              <option value="habits">Habits</option>
+            </select>
+          </div>
+          <div class="field field-action button-row">
+            <button type="submit" class="btn btn-primary">Search</button>
+            <button id="workspace-search-clear-btn" type="button" class="btn btn-secondary">Clear</button>
+          </div>
+        </form>
+      </search>
+      <div id="workspace-search-results" class="search-results" hidden>
+        <ul id="workspace-search-list" class="compact-list"></ul>
+      </div>
+    </section>
+
     <section aria-labelledby="overview-heading" class="section-block">
       <h2 id="overview-heading" class="section-title">Today &amp; 7-Day Overview</h2>
       <div class="kpi-grid">
@@ -317,7 +349,7 @@
     <section aria-labelledby="insights-heading" class="section-block card">
       <div class="card-header">
         <h2 id="insights-heading">Priority &amp; Tag Focus Insights</h2>
-        <span class="muted">30-day tag focus &amp; open backlog</span>
+        <span class="muted">30-day tag focus, cross-entity tag activity &amp; open backlog</span>
       </div>
       <div class="insights-grid">
         <div class="vault-col">
@@ -327,6 +359,23 @@
         <div class="vault-col">
           <h3>Focus by Tag (30d)</h3>
           <ul id="tag-focus-list" class="compact-list"></ul>
+        </div>
+        <div class="vault-col">
+          <h3>Tag Activity (30d)</h3>
+          <ul id="tag-activity-list" class="compact-list"></ul>
+          <form id="tag-rename-form" class="form-row tag-rename-row">
+            <div class="field field-grow">
+              <label for="tag-rename-old">Old tag</label>
+              <input id="tag-rename-old" name="old_tag" type="text" required placeholder="old-tag">
+            </div>
+            <div class="field field-grow">
+              <label for="tag-rename-new">New tag</label>
+              <input id="tag-rename-new" name="new_tag" type="text" required placeholder="new-tag">
+            </div>
+            <div class="field field-action">
+              <button type="submit" class="btn btn-secondary btn-sm">Rename Tag</button>
+            </div>
+          </form>
         </div>
       </div>
     </section>

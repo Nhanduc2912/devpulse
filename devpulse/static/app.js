@@ -627,7 +627,7 @@ function populateSnippetLanguages(languages) {
   }
 }
 
-function renderInsights(priorities, tagFocus) {
+function renderInsights(priorities, tagFocus, tagActivity = []) {
   const prioList = $("priority-breakdown-list");
   if (prioList) {
     const rows = priorities.map((item) => {
@@ -652,20 +652,84 @@ function renderInsights(priorities, tagFocus) {
       const empty = el("li", "item-row");
       empty.appendChild(el("p", "muted", "No completed focus sessions in the last 30 days."));
       tagList.replaceChildren(empty);
-      return;
+    } else {
+      const rows = tagFocus.slice(0, 6).map((item) => {
+        const li = el("li", "item-row");
+        const main = el("div", "item-main");
+        main.append(
+          el("p", "item-title", item.tag),
+          el("p", "item-meta", `${item.minutes}m across ${item.sessions} sessions`)
+        );
+        li.appendChild(main);
+        return li;
+      });
+      tagList.replaceChildren(...rows);
     }
-    const rows = tagFocus.slice(0, 6).map((item) => {
-      const li = el("li", "item-row");
-      const main = el("div", "item-main");
-      main.append(
-        el("p", "item-title", item.tag),
-        el("p", "item-meta", `${item.minutes}m across ${item.sessions} sessions`)
-      );
-      li.appendChild(main);
-      return li;
-    });
-    tagList.replaceChildren(...rows);
   }
+
+  const activityList = $("tag-activity-list");
+  if (activityList) {
+    if (tagActivity.length === 0) {
+      const empty = el("li", "item-row");
+      empty.appendChild(el("p", "muted", "No tagged items yet."));
+      activityList.replaceChildren(empty);
+    } else {
+      const rows = tagActivity.slice(0, 6).map((item) => {
+        const li = el("li", "item-row");
+        const main = el("div", "item-main");
+        main.append(
+          el("p", "item-title", `${item.tag} (${item.total_items} items)`),
+          el(
+            "p",
+            "item-meta",
+            `${item.tasks_open} open · ${item.tasks_done} done · ${item.notes} notes · ${item.snippets} snippets · ${item.focus_minutes}m`
+          )
+        );
+        li.appendChild(main);
+        return li;
+      });
+      activityList.replaceChildren(...rows);
+    }
+  }
+}
+
+function renderWorkspaceSearchResults(data) {
+  const container = $("workspace-search-results");
+  const list = $("workspace-search-list");
+  if (!container || !list) return;
+  const entries = [];
+  (data.tasks || []).forEach((t) => {
+    entries.push({ kind: "Task", title: `#${t.id} ${t.title}`, meta: `${t.status} · ${t.priority}` });
+  });
+  (data.notes || []).forEach((n) => {
+    entries.push({ kind: "Note", title: `#${n.id} ${n.title}`, meta: (n.tags || []).join(", ") || "note" });
+  });
+  (data.snippets || []).forEach((s) => {
+    entries.push({ kind: "Snippet", title: `#${s.id} ${s.title}`, meta: s.language });
+  });
+  (data.habits || []).forEach((h) => {
+    entries.push({ kind: "Habit", title: `#${h.id} ${h.name}`, meta: `${h.target_per_week}/week` });
+  });
+
+  container.hidden = false;
+  if (entries.length === 0) {
+    const empty = el("li", "item-row");
+    empty.appendChild(el("p", "muted", `No matches found for "${data.query}".`));
+    list.replaceChildren(empty);
+    return;
+  }
+
+  const rows = entries.slice(0, 12).map((entry) => {
+    const li = el("li", "item-row");
+    const main = el("div", "item-main");
+    main.append(
+      el("p", "item-title", `[${entry.kind}] ${entry.title}`),
+      el("p", "item-meta", entry.meta)
+    );
+    li.appendChild(main);
+    return li;
+  });
+  list.replaceChildren(...rows);
 }
 
 async function refreshWorkspace() {
@@ -680,6 +744,7 @@ async function refreshWorkspace() {
       langsData,
       prioData,
       tagFocusData,
+      tagActivityData,
     ] = await Promise.all([
       apiRequest("/api/health"),
       apiRequest("/api/summary"),
@@ -689,6 +754,7 @@ async function refreshWorkspace() {
       apiRequest("/api/snippets/languages"),
       apiRequest("/api/stats/priorities"),
       apiRequest("/api/stats/focus-by-tag?days=30"),
+      apiRequest("/api/stats/tags?days=30"),
     ]);
     populateSnippetLanguages(langsData.languages || []);
     await Promise.all([loadTasks(), loadTrends(), loadVault()]);
@@ -696,7 +762,11 @@ async function refreshWorkspace() {
     renderTimer(timerData);
     renderHabits(habitsData.habits || []);
     populateTimerTasks(openTasksData.tasks || []);
-    renderInsights(prioData.items || [], tagFocusData.items || []);
+    renderInsights(
+      prioData.items || [],
+      tagFocusData.items || [],
+      tagActivityData.items || []
+    );
     pill.textContent = `Connected v${health.version}`;
     pill.className = "status-pill ok";
   } catch (err) {
@@ -724,6 +794,48 @@ function openTaskEditDialog(task) {
 function wireEvents() {
   $("refresh-all-btn").addEventListener("click", () => {
     refreshWorkspace().then(() => setFeedback("Dashboard refreshed."));
+  });
+
+  $("workspace-search-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const query = $("workspace-search-input").value.trim();
+    const entity = $("workspace-search-entity").value;
+    if (!query) return;
+    try {
+      const results = await apiRequest(
+        `/api/search?q=${encodeURIComponent(query)}&entity=${encodeURIComponent(entity)}`
+      );
+      renderWorkspaceSearchResults(results);
+      setFeedback(`Search completed for "${query}".`);
+    } catch (err) {
+      setFeedback(err.message, true);
+    }
+  });
+
+  $("workspace-search-clear-btn").addEventListener("click", () => {
+    $("workspace-search-input").value = "";
+    $("workspace-search-results").hidden = true;
+    $("workspace-search-list").replaceChildren();
+  });
+
+  $("tag-rename-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      const result = await apiRequest("/api/tags/rename", {
+        method: "POST",
+        body: {
+          old_tag: $("tag-rename-old").value,
+          new_tag: $("tag-rename-new").value,
+        },
+      });
+      event.target.reset();
+      setFeedback(
+        `Renamed tag "${result.old_tag}" to "${result.new_tag}" (${result.updated.total} updated).`
+      );
+      await refreshWorkspace();
+    } catch (err) {
+      setFeedback(err.message, true);
+    }
   });
 
   $("task-edit-cancel-btn").addEventListener("click", () => {

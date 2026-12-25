@@ -582,6 +582,9 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn('id="snippet-lang-filter"', html)
             self.assertIn('id="priority-breakdown-list"', html)
             self.assertIn('id="tag-focus-list"', html)
+            self.assertIn('id="workspace-search-form"', html)
+            self.assertIn('id="tag-activity-list"', html)
+            self.assertIn('id="tag-rename-form"', html)
 
         with urlopen(f"{self.base_url}/static/styles.css", timeout=5) as resp:
             self.assertEqual(resp.status, 200)
@@ -591,6 +594,7 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn(".habit-progress", css)
             self.assertIn(".modal-dialog", css)
             self.assertIn(".insights-grid", css)
+            self.assertIn(".search-results", css)
 
         with urlopen(f"{self.base_url}/static/app.js", timeout=5) as resp:
             self.assertEqual(resp.status, 200)
@@ -616,6 +620,9 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn("/api/snippets/languages", js)
             self.assertIn("/api/stats/priorities", js)
             self.assertIn("/api/stats/focus-by-tag", js)
+            self.assertIn("/api/stats/tags", js)
+            self.assertIn("/api/search", js)
+            self.assertIn("/api/tags/rename", js)
 
     def test_export_endpoint_formats(self) -> None:
         self.storage.add_task("Export via HTTP")
