@@ -420,6 +420,85 @@
     </form>
   </dialog>
 
+  <dialog id="note-edit-dialog" class="modal-dialog" closedby="any" aria-labelledby="note-edit-title">
+    <form id="note-edit-form" class="stack-form">
+      <div class="card-header">
+        <h2 id="note-edit-title">Edit Note</h2>
+        <button id="note-edit-cancel-btn" type="button" class="btn btn-secondary btn-sm">Cancel</button>
+      </div>
+      <input id="edit-note-id" name="id" type="hidden">
+      <div class="field">
+        <label for="edit-note-title">Note title</label>
+        <input id="edit-note-title" name="title" type="text" required maxlength="200">
+      </div>
+      <div class="field">
+        <label for="edit-note-body">Body</label>
+        <textarea id="edit-note-body" name="body" rows="4"></textarea>
+      </div>
+      <div class="field">
+        <label for="edit-note-tags">Tags (comma-separated)</label>
+        <input id="edit-note-tags" name="tags" type="text" autocorrect="off" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="button-row">
+        <button type="submit" class="btn btn-primary">Save Note</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="snippet-edit-dialog" class="modal-dialog" closedby="any" aria-labelledby="snippet-edit-title">
+    <form id="snippet-edit-form" class="stack-form">
+      <div class="card-header">
+        <h2 id="snippet-edit-title">Edit Snippet</h2>
+        <button id="snippet-edit-cancel-btn" type="button" class="btn btn-secondary btn-sm">Cancel</button>
+      </div>
+      <input id="edit-snippet-id" name="id" type="hidden">
+      <div class="form-row">
+        <div class="field field-grow">
+          <label for="edit-snippet-title">Snippet title</label>
+          <input id="edit-snippet-title" name="title" type="text" required maxlength="200">
+        </div>
+        <div class="field">
+          <label for="edit-snippet-lang">Language</label>
+          <input id="edit-snippet-lang" name="language" type="text" required autocorrect="off" autocapitalize="none">
+        </div>
+      </div>
+      <div class="field">
+        <label for="edit-snippet-code">Code</label>
+        <textarea id="edit-snippet-code" name="code" rows="5" required></textarea>
+      </div>
+      <div class="field">
+        <label for="edit-snippet-tags">Tags (comma-separated)</label>
+        <input id="edit-snippet-tags" name="tags" type="text" autocorrect="off" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="button-row">
+        <button type="submit" class="btn btn-primary">Save Snippet</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="habit-edit-dialog" class="modal-dialog" closedby="any" aria-labelledby="habit-edit-title">
+    <form id="habit-edit-form" class="stack-form">
+      <div class="card-header">
+        <h2 id="habit-edit-title">Edit Habit</h2>
+        <button id="habit-edit-cancel-btn" type="button" class="btn btn-secondary btn-sm">Cancel</button>
+      </div>
+      <input id="edit-habit-id" name="id" type="hidden">
+      <div class="form-row">
+        <div class="field field-grow">
+          <label for="edit-habit-name">Habit name</label>
+          <input id="edit-habit-name" name="name" type="text" required maxlength="200">
+        </div>
+        <div class="field field-small">
+          <label for="edit-habit-target">Target/wk</label>
+          <input id="edit-habit-target" name="target_per_week" type="number" min="1" max="7" required>
+        </div>
+      </div>
+      <div class="button-row">
+        <button type="submit" class="btn btn-primary">Save Habit</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="/static/app.js" defer></script>
 </body>
 </html>

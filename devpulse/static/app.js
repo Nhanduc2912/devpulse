@@ -301,6 +301,11 @@ function renderHabits(habits) {
       }
     });
 
+    const editBtn = el("button", "btn btn-secondary btn-sm", "Edit");
+    editBtn.type = "button";
+    editBtn.setAttribute("aria-label", `Edit habit ${habit.name}`);
+    editBtn.addEventListener("click", () => openHabitEditDialog(habit));
+
     const delBtn = el("button", "btn btn-danger btn-sm", "Remove");
     delBtn.type = "button";
     delBtn.setAttribute("aria-label", `Delete habit ${habit.name}`);
@@ -314,7 +319,7 @@ function renderHabits(habits) {
       }
     });
 
-    actions.append(checkBtn, delBtn);
+    actions.append(checkBtn, editBtn, delBtn);
     li.append(main, actions);
     return li;
   });
@@ -478,6 +483,12 @@ function renderNotes(notes) {
       el("p", "item-title", `${note.title}${tagMeta}`),
       el("p", "item-meta", note.body || "No body text.")
     );
+    const actions = el("div", "button-row");
+    const editBtn = el("button", "btn btn-secondary btn-sm", "Edit");
+    editBtn.type = "button";
+    editBtn.setAttribute("aria-label", `Edit note ${note.title}`);
+    editBtn.addEventListener("click", () => openNoteEditDialog(note));
+
     const delBtn = el("button", "btn btn-danger btn-sm", "Delete");
     delBtn.type = "button";
     delBtn.setAttribute("aria-label", `Delete note ${note.title}`);
@@ -490,7 +501,8 @@ function renderNotes(notes) {
         setFeedback(err.message, true);
       }
     });
-    li.append(main, delBtn);
+    actions.append(editBtn, delBtn);
+    li.append(main, actions);
     return li;
   });
   list.replaceChildren(...items);
@@ -515,6 +527,11 @@ function renderSnippets(snippets) {
       el("pre", "code-preview", snippet.code)
     );
     const actions = el("div", "button-row");
+    const editBtn = el("button", "btn btn-secondary btn-sm", "Edit");
+    editBtn.type = "button";
+    editBtn.setAttribute("aria-label", `Edit snippet ${snippet.title}`);
+    editBtn.addEventListener("click", () => openSnippetEditDialog(snippet));
+
     const copyBtn = el("button", "btn btn-secondary btn-sm", "Copy");
     copyBtn.type = "button";
     copyBtn.setAttribute("aria-label", `Copy snippet ${snippet.title}`);
@@ -542,7 +559,7 @@ function renderSnippets(snippets) {
         setFeedback(err.message, true);
       }
     });
-    actions.append(copyBtn, delBtn);
+    actions.append(editBtn, copyBtn, delBtn);
     li.append(main, actions);
     return li;
   });
@@ -776,6 +793,24 @@ async function refreshWorkspace() {
   }
 }
 
+function showDialogModal(dialog) {
+  if (!dialog) return;
+  if (typeof dialog.showModal === "function") {
+    dialog.showModal();
+  } else {
+    dialog.setAttribute("open", "");
+  }
+}
+
+function closeDialogModal(dialog) {
+  if (!dialog) return;
+  if (typeof dialog.close === "function") {
+    dialog.close();
+  } else {
+    dialog.removeAttribute("open");
+  }
+}
+
 function openTaskEditDialog(task) {
   const dialog = $("task-edit-dialog");
   if (!dialog) return;
@@ -784,11 +819,37 @@ function openTaskEditDialog(task) {
   $("edit-task-priority").value = task.priority;
   $("edit-task-due").value = task.due_date || "";
   $("edit-task-tags").value = (task.tags || []).join(", ");
-  if (typeof dialog.showModal === "function") {
-    dialog.showModal();
-  } else {
-    dialog.setAttribute("open", "");
-  }
+  showDialogModal(dialog);
+}
+
+function openNoteEditDialog(note) {
+  const dialog = $("note-edit-dialog");
+  if (!dialog) return;
+  $("edit-note-id").value = String(note.id);
+  $("edit-note-title").value = note.title;
+  $("edit-note-body").value = note.body || "";
+  $("edit-note-tags").value = (note.tags || []).join(", ");
+  showDialogModal(dialog);
+}
+
+function openSnippetEditDialog(snippet) {
+  const dialog = $("snippet-edit-dialog");
+  if (!dialog) return;
+  $("edit-snippet-id").value = String(snippet.id);
+  $("edit-snippet-title").value = snippet.title;
+  $("edit-snippet-lang").value = snippet.language;
+  $("edit-snippet-code").value = snippet.code;
+  $("edit-snippet-tags").value = (snippet.tags || []).join(", ");
+  showDialogModal(dialog);
+}
+
+function openHabitEditDialog(habit) {
+  const dialog = $("habit-edit-dialog");
+  if (!dialog) return;
+  $("edit-habit-id").value = String(habit.id);
+  $("edit-habit-name").value = habit.name;
+  $("edit-habit-target").value = String(habit.target_per_week);
+  showDialogModal(dialog);
 }
 
 function wireEvents() {
@@ -839,8 +900,7 @@ function wireEvents() {
   });
 
   $("task-edit-cancel-btn").addEventListener("click", () => {
-    const dialog = $("task-edit-dialog");
-    if (dialog) dialog.close();
+    closeDialogModal($("task-edit-dialog"));
   });
 
   $("task-edit-form").addEventListener("submit", async (event) => {
@@ -858,8 +918,92 @@ function wireEvents() {
           due_date: $("edit-task-due").value || null,
         },
       });
-      $("task-edit-dialog").close();
+      closeDialogModal($("task-edit-dialog"));
       setFeedback("Task updated.");
+      await refreshWorkspace();
+    } catch (err) {
+      setFeedback(err.message, true);
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  $("note-edit-cancel-btn").addEventListener("click", () => {
+    closeDialogModal($("note-edit-dialog"));
+  });
+
+  $("note-edit-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const noteId = Number($("edit-note-id").value);
+    const submitBtn = event.target.querySelector('button[type="submit"]');
+    submitBtn.disabled = true;
+    try {
+      await apiRequest(`/api/notes/${noteId}`, {
+        method: "PATCH",
+        body: {
+          title: $("edit-note-title").value,
+          body: $("edit-note-body").value,
+          tags: $("edit-note-tags").value,
+        },
+      });
+      closeDialogModal($("note-edit-dialog"));
+      setFeedback("Note updated.");
+      await refreshWorkspace();
+    } catch (err) {
+      setFeedback(err.message, true);
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  $("snippet-edit-cancel-btn").addEventListener("click", () => {
+    closeDialogModal($("snippet-edit-dialog"));
+  });
+
+  $("snippet-edit-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const snippetId = Number($("edit-snippet-id").value);
+    const submitBtn = event.target.querySelector('button[type="submit"]');
+    submitBtn.disabled = true;
+    try {
+      await apiRequest(`/api/snippets/${snippetId}`, {
+        method: "PATCH",
+        body: {
+          title: $("edit-snippet-title").value,
+          language: $("edit-snippet-lang").value,
+          code: $("edit-snippet-code").value,
+          tags: $("edit-snippet-tags").value,
+        },
+      });
+      closeDialogModal($("snippet-edit-dialog"));
+      setFeedback("Snippet updated.");
+      await refreshWorkspace();
+    } catch (err) {
+      setFeedback(err.message, true);
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  $("habit-edit-cancel-btn").addEventListener("click", () => {
+    closeDialogModal($("habit-edit-dialog"));
+  });
+
+  $("habit-edit-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const habitId = Number($("edit-habit-id").value);
+    const submitBtn = event.target.querySelector('button[type="submit"]');
+    submitBtn.disabled = true;
+    try {
+      await apiRequest(`/api/habits/${habitId}`, {
+        method: "PATCH",
+        body: {
+          name: $("edit-habit-name").value,
+          target_per_week: Number($("edit-habit-target").value),
+        },
+      });
+      closeDialogModal($("habit-edit-dialog"));
+      setFeedback("Habit updated.");
       await refreshWorkspace();
     } catch (err) {
       setFeedback(err.message, true);
