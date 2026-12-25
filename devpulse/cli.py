@@ -17,6 +17,7 @@ from devpulse.analytics import (
     compute_focus_by_task,
     compute_habit_progress,
     compute_priority_breakdown,
+    compute_tag_breakdown,
     compute_trend_stats,
     compute_weekly_stats,
 )
@@ -30,6 +31,7 @@ from devpulse.export import (
     export_priority_breakdown,
     export_snapshot,
     export_stats,
+    export_tag_breakdown,
     export_tag_focus,
 )
 from devpulse.formatting import render_progress_bar, render_table, supports_color
@@ -226,6 +228,16 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Filter sessions linked to a task ID.",
+    )
+    timer_list.add_argument(
+        "--since",
+        default=None,
+        help="Include sessions on or after YYYY-MM-DD.",
+    )
+    timer_list.add_argument(
+        "--until",
+        default=None,
+        help="Include sessions on or before YYYY-MM-DD.",
     )
     timer_list.add_argument(
         "--table",
@@ -425,6 +437,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Maximum check-in logs to display (default: 20).",
     )
     habit_logs.add_argument(
+        "--since",
+        default=None,
+        help="Include check-ins on or after YYYY-MM-DD.",
+    )
+    habit_logs.add_argument(
+        "--until",
+        default=None,
+        help="Include check-ins on or before YYYY-MM-DD.",
+    )
+    habit_logs.add_argument(
         "--table",
         action="store_true",
         help="Render check-in logs as an aligned table.",
@@ -543,6 +565,31 @@ def build_parser() -> argparse.ArgumentParser:
         output_help="Optional output file path (used with --format).",
     )
 
+    stats_tags = stats_sub.add_parser(
+        "tags", help="Show cross-entity item counts and focus time by tag."
+    )
+    stats_tags.add_argument(
+        "--days",
+        type=int,
+        default=None,
+        help="Optional lookback window in days (1-365) for focus minutes.",
+    )
+    stats_tags.add_argument(
+        "--end-date",
+        default=None,
+        help="Window end date in YYYY-MM-DD format (default: today UTC).",
+    )
+    stats_tags.add_argument(
+        "--table",
+        action="store_true",
+        help="Render tag breakdown as an aligned table.",
+    )
+    _add_export_options(
+        stats_tags,
+        format_help="Optional structured export format (json, csv, md).",
+        output_help="Optional output file path (used with --format).",
+    )
+
     stats_export = stats_sub.add_parser("export", help="Export daily, weekly, or trend stats.")
     stats_export.add_argument(
         "--period",
@@ -641,6 +688,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--table",
         action="store_true",
         help="Render tag counts as an aligned table.",
+    )
+    tags_parser.add_argument(
+        "--rename",
+        nargs=2,
+        metavar=("OLD", "NEW"),
+        default=None,
+        help="Rename a tag across tasks, notes, and snippets.",
     )
 
     search_parser = subparsers.add_parser(
@@ -932,6 +986,8 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
                 limit=args.limit,
                 status=args.status,
                 task_id=args.task_id,
+                since=args.since,
+                until=args.until,
             )
         except ValueError as exc:
             print(f"Error: {exc}")
@@ -1267,7 +1323,12 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
             print(f"Habit #{args.habit_id} not found.")
             return 1
         try:
-            logs = storage.list_habit_logs(habit_id=args.habit_id, limit=args.limit)
+            logs = storage.list_habit_logs(
+                habit_id=args.habit_id,
+                limit=args.limit,
+                since=args.since,
+                until=args.until,
+            )
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
@@ -1496,6 +1557,38 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             ),
             empty_message="No habits found.",
         )
+    if args.stats_action == "tags":
+        try:
+            items = compute_tag_breakdown(
+                storage, days=args.days, end_date=args.end_date
+            )
+            exported = _maybe_export_stats_items(
+                args, items, export_tag_breakdown, "tag stats"
+            )
+            if exported is not None:
+                return exported
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        return _render_stats_items(
+            items,
+            use_table=args.table,
+            headers=["Tag", "Open", "Done", "Notes", "Snippets", "Focus (m)", "Total"],
+            row_builder=lambda item: [
+                item.tag,
+                item.tasks_open,
+                item.tasks_done,
+                item.notes,
+                item.snippets,
+                item.focus_minutes,
+                item.total_items,
+            ],
+            line_builder=lambda item: (
+                f"{item.tag}: {item.tasks_open} open / {item.tasks_done} done tasks, "
+                f"{item.notes} notes, {item.snippets} snippets, {item.focus_minutes}m focus"
+            ),
+            empty_message="No tagged items found.",
+        )
     if args.stats_action == "export":
         try:
             if args.period == "daily":
@@ -1596,6 +1689,19 @@ def _handle_summary(args: argparse.Namespace, storage: Storage) -> int:
 
 
 def _handle_tags(args: argparse.Namespace, storage: Storage) -> int:
+    if args.rename is not None:
+        old_tag, new_tag = args.rename
+        try:
+            counts = storage.rename_tag(old_tag, new_tag)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        print(
+            f"Renamed tag '{old_tag.strip().lower()}' -> '{new_tag.strip().lower()}' "
+            f"across {counts['total']} items "
+            f"(tasks: {counts['tasks']}, notes: {counts['notes']}, snippets: {counts['snippets']})."
+        )
+        return 0
     return _print_count_list(
         storage.count_tags(entity=args.entity),
         ("Tag", "Count"),

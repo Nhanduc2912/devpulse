@@ -220,6 +220,10 @@ class CliTaskTests(unittest.TestCase):
         self.assertIn("Status", out)
         self.assertIn("Docs polish", out)
 
+        code, bad_range = self._run_cli("timer", "list", "--since", "2026-12-20", "--until", "2026-12-10")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_range)
+
         self._run_cli("task", "add", "Linked task")
         code, out = self._run_cli(
             "timer", "edit", "2", "--label", "Docs review", "--minutes", "30", "--task-id", "1"
@@ -437,6 +441,16 @@ class CliTaskTests(unittest.TestCase):
         self.assertIn("Date", logs_out)
         self.assertIn("2026-12-17", logs_out)
 
+        code, ranged_logs = self._run_cli(
+            "habit", "logs", "1", "--since", "2026-12-17", "--until", "2026-12-17"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("2026-12-17", ranged_logs)
+
+        code, bad_logs_range = self._run_cli("habit", "logs", "1", "--since", "bad")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_logs_range)
+
         code, missing_logs = self._run_cli("habit", "logs", "999")
         self.assertEqual(code, 1)
         self.assertIn("not found", missing_logs)
@@ -551,6 +565,20 @@ class CliTaskTests(unittest.TestCase):
         code, tag_focus_csv = self._run_cli("stats", "focus", "--by-tag", "--format", "csv")
         self.assertEqual(code, 0)
         self.assertIn("tag,sessions,minutes", tag_focus_csv)
+
+        code, tag_stats_table = self._run_cli("stats", "tags", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Tag", tag_stats_table)
+        self.assertIn("Focus (m)", tag_stats_table)
+        self.assertIn("api", tag_stats_table)
+
+        code, tag_stats_csv = self._run_cli("stats", "tags", "--format", "csv")
+        self.assertEqual(code, 0)
+        self.assertIn("tag,tasks_open,tasks_done", tag_stats_csv)
+
+        code, bad_tag_stats = self._run_cli("stats", "tags", "--days", "0")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_tag_stats)
 
     def test_export_cli_workflow(self) -> None:
         self._run_cli("task", "add", "Exportable task", "--priority", "high")
@@ -675,6 +703,14 @@ class CliTaskTests(unittest.TestCase):
         self.assertIn("Tag", table_out)
         self.assertIn("docs", table_out)
         self.assertNotIn("backend", table_out)
+
+        code, rename_out = self._run_cli("tags", "--rename", "api", "core")
+        self.assertEqual(code, 0)
+        self.assertIn("Renamed tag 'api' -> 'core' across 3 items", rename_out)
+
+        code, bad_rename = self._run_cli("tags", "--rename", "core", "core")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_rename)
 
     def test_search_cli_command(self) -> None:
         self._run_cli("task", "add", "Cache layer", "--tags", "redis")
