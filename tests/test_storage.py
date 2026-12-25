@@ -304,6 +304,37 @@ class StorageTaskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Storage.resolve_date("2026-13-01", field_name="target date")
 
+    def test_rename_tag_across_entities(self) -> None:
+        t1 = self.storage.add_task("API v1", tags="old-tag,backend")
+        t2 = self.storage.add_task("API v2", tags="old-tag,new-tag")
+        n1 = self.storage.add_note("Memo", tags="old-tag,docs")
+        s1 = self.storage.add_snippet(
+            "Fn", language="python", code="pass", tags="old-tag"
+        )
+
+        counts = self.storage.rename_tag("OLD-TAG", "new-tag")
+        self.assertEqual(counts, {"tasks": 2, "notes": 1, "snippets": 1, "total": 4})
+
+        updated_t1 = self.storage.get_task(t1.id)
+        updated_t2 = self.storage.get_task(t2.id)
+        updated_n1 = self.storage.get_note(n1.id)
+        updated_s1 = self.storage.get_snippet(s1.id)
+        assert updated_t1 and updated_t2 and updated_n1 and updated_s1
+        self.assertEqual(updated_t1.tags, ("new-tag", "backend"))
+        self.assertEqual(updated_t2.tags, ("new-tag",))
+        self.assertEqual(updated_n1.tags, ("new-tag", "docs"))
+        self.assertEqual(updated_s1.tags, ("new-tag",))
+
+        missing = self.storage.rename_tag("missing-tag", "other")
+        self.assertEqual(missing["total"], 0)
+
+        with self.assertRaises(ValueError):
+            self.storage.rename_tag(" ", "new")
+        with self.assertRaises(ValueError):
+            self.storage.rename_tag("a,b", "c")
+        with self.assertRaises(ValueError):
+            self.storage.rename_tag("same", "SAME")
+
 
 if __name__ == "__main__":
     unittest.main()

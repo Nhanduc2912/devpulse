@@ -982,6 +982,35 @@ class Storage:
                         counts[tag] = counts.get(tag, 0) + 1
         return sorted(counts.items(), key=lambda item: (-item[1], item[0]))
 
+    def rename_tag(self, old_tag: str, new_tag: str) -> dict[str, int]:
+        """Rename a tag across tasks, notes, and snippets, deduplicating collisions."""
+        source = self._validate_required_str(old_tag, "Old tag").lower()
+        target = self._validate_required_str(new_tag, "New tag").lower()
+        if "," in source or "," in target:
+            raise ValueError("Tag names cannot contain commas.")
+        if source == target:
+            raise ValueError("New tag must be different from old tag.")
+
+        counts = {"tasks": 0, "notes": 0, "snippets": 0}
+        pattern = f"%,{source},%"
+        with self._connect() as conn:
+            for table in ("tasks", "notes", "snippets"):
+                rows = conn.execute(
+                    f"SELECT id, tags FROM {table} WHERE (',' || tags || ',') LIKE ?",
+                    (pattern,),
+                ).fetchall()
+                for row in rows:
+                    existing = self._deserialize_tags(row["tags"])
+                    _, updated_str = self._serialize_tags(
+                        target if tag == source else tag for tag in existing
+                    )
+                    conn.execute(
+                        f"UPDATE {table} SET tags = ? WHERE id = ?",
+                        (updated_str, row["id"]),
+                    )
+                    counts[table] += 1
+        return {**counts, "total": sum(counts.values())}
+
     def search_workspace(
         self, query: str, entity: str = "all"
     ) -> dict[str, list[Any]]:
