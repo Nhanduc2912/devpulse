@@ -308,6 +308,13 @@ function renderHabits(habits) {
       }
     });
 
+    const logsBtn = el("button", "btn btn-secondary btn-sm", "History");
+    logsBtn.type = "button";
+    logsBtn.setAttribute("aria-label", `View check-in history for ${habit.name}`);
+    logsBtn.addEventListener("click", () => {
+      openHabitLogsDialog(habit).catch((err) => setFeedback(err.message, true));
+    });
+
     const editBtn = el("button", "btn btn-secondary btn-sm", "Edit");
     editBtn.type = "button";
     editBtn.setAttribute("aria-label", `Edit habit ${habit.name}`);
@@ -326,7 +333,7 @@ function renderHabits(habits) {
       }
     });
 
-    actions.append(checkBtn, editBtn, delBtn);
+    actions.append(checkBtn, logsBtn, editBtn, delBtn);
     li.append(main, actions);
     return li;
   });
@@ -894,6 +901,56 @@ function openSessionEditDialog(session) {
   showDialogModal(dialog);
 }
 
+async function renderHabitLogsList(habitId, habitName) {
+  const list = $("habit-logs-list");
+  if (!list) return;
+  const data = await apiRequest(`/api/habits/${habitId}/logs?limit=20`);
+  const logs = data.logs || [];
+  if (logs.length === 0) {
+    const empty = el("li", "item-row");
+    empty.appendChild(el("p", "muted", "No check-ins recorded yet."));
+    list.replaceChildren(empty);
+    return;
+  }
+  const rows = logs.map((entry) => {
+    const li = el("li", "item-row");
+    const main = el("div", "item-main");
+    main.append(
+      el("p", "item-title", entry.logged_date),
+      el("p", "item-meta", `Logged ${entry.created_at}`)
+    );
+    const removeBtn = el("button", "btn btn-danger btn-sm", "Remove");
+    removeBtn.type = "button";
+    removeBtn.setAttribute("aria-label", `Remove check-in ${entry.logged_date}`);
+    removeBtn.addEventListener("click", async () => {
+      try {
+        await apiRequest(`/api/habits/${habitId}/uncheck`, {
+          method: "POST",
+          body: { date: entry.logged_date },
+        });
+        setFeedback(`Removed check-in for "${habitName}" on ${entry.logged_date}.`);
+        await renderHabitLogsList(habitId, habitName);
+        await refreshWorkspace();
+      } catch (err) {
+        setFeedback(err.message, true);
+      }
+    });
+    li.append(main, removeBtn);
+    return li;
+  });
+  list.replaceChildren(...rows);
+}
+
+async function openHabitLogsDialog(habit) {
+  const dialog = $("habit-logs-dialog");
+  if (!dialog) return;
+  $("habit-logs-habit-id").value = String(habit.id);
+  $("habit-logs-title").textContent = `History: ${habit.name}`;
+  $("habit-log-date").value = new Date().toISOString().slice(0, 10);
+  await renderHabitLogsList(habit.id, habit.name);
+  showDialogModal(dialog);
+}
+
 function wireEvents() {
   $("refresh-all-btn").addEventListener("click", () => {
     refreshWorkspace().then(() => setFeedback("Dashboard refreshed."));
@@ -1085,6 +1142,32 @@ function wireEvents() {
 
   $("session-status-filter").addEventListener("change", () => {
     loadTimer().catch((e) => setFeedback(e.message, true));
+  });
+
+  $("habit-logs-close-btn").addEventListener("click", () => {
+    closeDialogModal($("habit-logs-dialog"));
+  });
+
+  $("habit-logs-date-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const habitId = Number($("habit-logs-habit-id").value);
+    const habitTitle = $("habit-logs-title").textContent.replace(/^History:\s*/, "");
+    const dateVal = $("habit-log-date").value;
+    try {
+      const res = await apiRequest(`/api/habits/${habitId}/check`, {
+        method: "POST",
+        body: { date: dateVal },
+      });
+      setFeedback(
+        res.recorded
+          ? `Checked in "${habitTitle}" for ${res.date}.`
+          : `Already checked in for ${res.date}.`
+      );
+      await renderHabitLogsList(habitId, habitTitle);
+      await refreshWorkspace();
+    } catch (err) {
+      setFeedback(err.message, true);
+    }
   });
 
   $("task-form").addEventListener("submit", async (event) => {

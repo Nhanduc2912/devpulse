@@ -539,6 +539,26 @@
     </form>
   </dialog>
 
+  <dialog id="habit-logs-dialog" class="modal-dialog" closedby="any" aria-labelledby="habit-logs-title">
+    <div class="stack-form">
+      <div class="card-header">
+        <h2 id="habit-logs-title">Habit Check-in History</h2>
+        <button id="habit-logs-close-btn" type="button" class="btn btn-secondary btn-sm">Close</button>
+      </div>
+      <form id="habit-logs-date-form" class="form-row">
+        <input id="habit-logs-habit-id" type="hidden">
+        <div class="field field-grow">
+          <label for="habit-log-date">Check in date</label>
+          <input id="habit-log-date" name="date" type="date" required>
+        </div>
+        <div class="field field-action">
+          <button type="submit" class="btn btn-primary btn-sm">Log Date</button>
+        </div>
+      </form>
+      <ul id="habit-logs-list" class="compact-list"></ul>
+    </div>
+  </dialog>
+
   <script src="/static/app.js" defer></script>
 </body>
 </html>

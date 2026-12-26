@@ -611,6 +611,7 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn('id="habit-edit-dialog"', html)
             self.assertIn('id="session-edit-dialog"', html)
             self.assertIn('id="session-status-filter"', html)
+            self.assertIn('id="habit-logs-dialog"', html)
 
         with urlopen(f"{self.base_url}/static/styles.css", timeout=5) as resp:
             self.assertEqual(resp.status, 200)
@@ -654,6 +655,8 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn("habit-edit-dialog", js)
             self.assertIn("session-edit-dialog", js)
             self.assertIn("/api/stats/focus-overview", js)
+            self.assertIn("habit-logs-dialog", js)
+            self.assertIn("/logs?limit=20", js)
 
     def test_export_endpoint_formats(self) -> None:
         self.storage.add_task("Export via HTTP")
