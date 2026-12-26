@@ -12,6 +12,7 @@ from typing import Any, Iterable, Sequence
 
 from devpulse.analytics import (
     DailyStats,
+    FocusOverview,
     HabitProgress,
     PriorityBreakdown,
     TagActivitySummary,
@@ -483,3 +484,316 @@ def export_tag_breakdown(
         content = "\n".join(lines) + "\n"
 
     return _write_if_requested(content, output_path)
+
+
+def export_focus_overview(
+    overview: FocusOverview,
+    fmt: str = "json",
+    output_path: Path | None = None,
+) -> str:
+    """Export focus session overview metrics in json, csv, or md format."""
+    _validate_format(fmt)
+    if fmt == "json":
+        content = json.dumps(overview.to_dict(), indent=2) + "\n"
+    elif fmt == "csv":
+        content = _rows_to_csv(
+            [
+                "completed_sessions",
+                "stopped_sessions",
+                "total_minutes",
+                "average_minutes",
+                "longest_minutes",
+                "linked_minutes",
+                "unlinked_minutes",
+                "active_days",
+            ],
+            [
+                [
+                    overview.completed_sessions,
+                    overview.stopped_sessions,
+                    overview.total_minutes,
+                    overview.average_minutes,
+                    overview.longest_minutes,
+                    overview.linked_minutes,
+                    overview.unlinked_minutes,
+                    overview.active_days,
+                ]
+            ],
+        )
+    else:
+        lines = [
+            "# Focus Session Overview",
+            "",
+            f"- Completed sessions: {overview.completed_sessions} (stopped: {overview.stopped_sessions})",
+            f"- Total focus time: {overview.total_minutes}m across {overview.active_days} active days",
+            f"- Average / longest session: {overview.average_minutes}m / {overview.longest_minutes}m",
+            f"- Task-linked / unlinked focus: {overview.linked_minutes}m / {overview.unlinked_minutes}m",
+        ]
+        content = "\n".join(lines) + "\n"
+
+    return _write_if_requested(content, output_path)
+
+
+def _load_snapshot_dict(source: dict[str, Any] | str | Path) -> dict[str, Any]:
+    if isinstance(source, Path):
+        if not source.is_file():
+            raise ValueError(f"Backup file not found: {source}")
+        raw = source.read_text(encoding="utf-8")
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid JSON backup file: {exc}") from exc
+    elif isinstance(source, str):
+        try:
+            parsed = json.loads(source)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid JSON snapshot payload: {exc}") from exc
+    else:
+        parsed = source
+    if not isinstance(parsed, dict):
+        raise ValueError("Snapshot payload must be a JSON object.")
+    return parsed
+
+
+def _require_record_list(payload: dict[str, Any], key: str) -> list[dict[str, Any]]:
+    raw = payload.get(key)
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or not all(isinstance(item, dict) for item in raw):
+        raise ValueError(f"Snapshot field '{key}' must be a list of objects.")
+    return raw
+
+
+def import_snapshot(
+    storage: Storage,
+    source: dict[str, Any] | str | Path,
+    *,
+    entity: str = "all",
+    dry_run: bool = False,
+) -> dict[str, int]:
+    """Import records from a JSON snapshot payload or file with ID remapping."""
+    if entity not in SUPPORTED_ENTITIES:
+        raise ValueError(f"Unsupported import entity: {entity}")
+
+    payload = _load_snapshot_dict(source)
+    now_iso = storage._now_iso()
+
+    raw_tasks = _require_record_list(payload, "tasks") if entity in {"all", "tasks"} else []
+    raw_sessions = (
+        _require_record_list(payload, "sessions") if entity in {"all", "sessions"} else []
+    )
+    raw_notes = _require_record_list(payload, "notes") if entity in {"all", "notes"} else []
+    raw_snippets = (
+        _require_record_list(payload, "snippets") if entity in {"all", "snippets"} else []
+    )
+    raw_habits = _require_record_list(payload, "habits") if entity in {"all", "habits"} else []
+    raw_logs = (
+        _require_record_list(payload, "habit_logs") if entity in {"all", "habits"} else []
+    )
+
+    prepared_tasks: list[tuple[int | None, str, str, str, str, str | None, str, str | None]] = []
+    for item in raw_tasks:
+        title = Storage._validate_required_str(item.get("title", ""), "Task title")
+        priority = Storage._validate_priority(str(item.get("priority", "medium")))
+        status = str(item.get("status", "todo"))
+        if status not in {"todo", "done"}:
+            raise ValueError(f"Invalid task status: {status}")
+        _, tags_str = Storage._serialize_tags(item.get("tags"))
+        due_date = Storage._parse_due_date(item.get("due_date"))
+        created_at = str(item.get("created_at") or now_iso)
+        completed_at = item.get("completed_at")
+        if status == "done" and not completed_at:
+            completed_at = created_at
+        elif status == "todo":
+            completed_at = None
+        old_id = item.get("id") if isinstance(item.get("id"), int) else None
+        prepared_tasks.append(
+            (old_id, title, priority, status, tags_str, due_date, created_at, completed_at)
+        )
+
+    prepared_sessions: list[tuple[str, int | None, int, str, str, str]] = []
+    for item in raw_sessions:
+        label = Storage._validate_required_str(item.get("label", ""), "Session label")
+        duration = Storage._validate_positive_int(
+            item.get("duration_minutes"),
+            "Duration must be a positive number of minutes.",
+        )
+        status = str(item.get("status", "completed"))
+        if status not in {"completed", "stopped", "running"}:
+            raise ValueError(f"Invalid session status: {status}")
+        norm_status = "stopped" if status == "running" else status
+        started_at = str(item.get("started_at") or now_iso)
+        ended_at = str(item.get("ended_at") or started_at)
+        raw_tid = item.get("task_id")
+        old_tid = raw_tid if isinstance(raw_tid, int) and not isinstance(raw_tid, bool) else None
+        prepared_sessions.append((label, old_tid, duration, started_at, ended_at, norm_status))
+
+    prepared_notes: list[tuple[str, str, str, str]] = []
+    for item in raw_notes:
+        title = Storage._validate_required_str(item.get("title", ""), "Note title")
+        body = str(item.get("body", "")).strip()
+        _, tags_str = Storage._serialize_tags(item.get("tags"))
+        created_at = str(item.get("created_at") or now_iso)
+        prepared_notes.append((title, body, tags_str, created_at))
+
+    prepared_snippets: list[tuple[str, str, str, str, str]] = []
+    for item in raw_snippets:
+        title = Storage._validate_required_str(item.get("title", ""), "Snippet title")
+        lang = Storage._validate_required_str(item.get("language", ""), "Snippet language").lower()
+        code = str(item.get("code", ""))
+        Storage._validate_required_str(code, "Snippet code")
+        _, tags_str = Storage._serialize_tags(item.get("tags"))
+        created_at = str(item.get("created_at") or now_iso)
+        prepared_snippets.append((title, lang, code, tags_str, created_at))
+
+    prepared_habits: list[tuple[int | None, str, int, str]] = []
+    for item in raw_habits:
+        name = Storage._validate_required_str(item.get("name", ""), "Habit name")
+        target = Storage._validate_habit_target(item.get("target_per_week", 7))
+        created_at = str(item.get("created_at") or now_iso)
+        old_hid = item.get("id") if isinstance(item.get("id"), int) else None
+        prepared_habits.append((old_hid, name, target, created_at))
+
+    prepared_logs: list[tuple[int, str, str]] = []
+    for item in raw_logs:
+        raw_hid = item.get("habit_id")
+        if isinstance(raw_hid, bool) or not isinstance(raw_hid, int):
+            raise ValueError("Snapshot habit log entry must include an integer 'habit_id'.")
+        logged_date = Storage._parse_iso_date(
+            str(item.get("logged_date", "")), field_name="habit log date"
+        )
+        if logged_date is None:
+            raise ValueError("Snapshot habit log entry must include 'logged_date'.")
+        created_at = str(item.get("created_at") or now_iso)
+        prepared_logs.append((raw_hid, logged_date, created_at))
+
+    counts = {
+        "tasks": 0,
+        "sessions": 0,
+        "notes": 0,
+        "snippets": 0,
+        "habits": 0,
+        "habit_logs": 0,
+        "skipped": 0,
+    }
+    existing_habits = {h.name.lower(): h.id for h in storage.list_habits()}
+    habit_id_map: dict[int, int] = {}
+
+    if dry_run:
+        counts["tasks"] = len(prepared_tasks)
+        counts["sessions"] = len(prepared_sessions)
+        counts["notes"] = len(prepared_notes)
+        counts["snippets"] = len(prepared_snippets)
+        seen_names = set(existing_habits.keys())
+        existing_log_pairs = {
+            (log.habit_id, log.logged_date) for log in storage.list_habit_logs()
+        }
+        simulated_id = -1
+        for old_hid, name, _, _ in prepared_habits:
+            lowered = name.lower()
+            if lowered in seen_names:
+                counts["skipped"] += 1
+                if old_hid is not None and lowered in existing_habits:
+                    habit_id_map[old_hid] = existing_habits[lowered]
+            else:
+                counts["habits"] += 1
+                seen_names.add(lowered)
+                if old_hid is not None:
+                    habit_id_map[old_hid] = simulated_id
+                    simulated_id -= 1
+        seen_logs = set(existing_log_pairs)
+        for old_hid, logged_date, _ in prepared_logs:
+            mapped_hid = habit_id_map.get(old_hid)
+            if mapped_hid is None:
+                counts["skipped"] += 1
+                continue
+            pair = (mapped_hid, logged_date)
+            if pair in seen_logs:
+                counts["skipped"] += 1
+            else:
+                seen_logs.add(pair)
+                counts["habit_logs"] += 1
+        counts["total_imported"] = sum(
+            counts[k] for k in ("tasks", "sessions", "notes", "snippets", "habits", "habit_logs")
+        )
+        return counts
+
+    task_id_map: dict[int, int] = {}
+    existing_task_ids = {t.id for t in storage.list_tasks()}
+    with storage._connect() as conn:
+        for old_id, title, priority, status, tags_str, due_date, created_at, completed_at in prepared_tasks:
+            cur = conn.execute(
+                "INSERT INTO tasks (title, priority, status, tags, due_date, created_at, completed_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (title, priority, status, tags_str, due_date, created_at, completed_at),
+            )
+            new_id = int(cur.lastrowid)
+            if old_id is not None:
+                task_id_map[old_id] = new_id
+            counts["tasks"] += 1
+
+        for label, old_tid, duration, started_at, ended_at, norm_status in prepared_sessions:
+            if old_tid is None:
+                mapped_tid = None
+            elif old_tid in task_id_map:
+                mapped_tid = task_id_map[old_tid]
+            elif entity == "sessions" and old_tid in existing_task_ids:
+                mapped_tid = old_tid
+            else:
+                mapped_tid = None
+            conn.execute(
+                "INSERT INTO focus_sessions (label, task_id, duration_minutes, started_at, ended_at, status) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (label, mapped_tid, duration, started_at, ended_at, norm_status),
+            )
+            counts["sessions"] += 1
+
+        for title, body, tags_str, created_at in prepared_notes:
+            conn.execute(
+                "INSERT INTO notes (title, body, tags, created_at) VALUES (?, ?, ?, ?)",
+                (title, body, tags_str, created_at),
+            )
+            counts["notes"] += 1
+
+        for title, lang, code, tags_str, created_at in prepared_snippets:
+            conn.execute(
+                "INSERT INTO snippets (title, language, code, tags, created_at) VALUES (?, ?, ?, ?, ?)",
+                (title, lang, code, tags_str, created_at),
+            )
+            counts["snippets"] += 1
+
+        for old_hid, name, target, created_at in prepared_habits:
+            lowered = name.lower()
+            if lowered in existing_habits:
+                counts["skipped"] += 1
+                if old_hid is not None:
+                    habit_id_map[old_hid] = existing_habits[lowered]
+                continue
+            cur = conn.execute(
+                "INSERT INTO habits (name, target_per_week, created_at) VALUES (?, ?, ?)",
+                (name, target, created_at),
+            )
+            new_hid = int(cur.lastrowid)
+            existing_habits[lowered] = new_hid
+            if old_hid is not None:
+                habit_id_map[old_hid] = new_hid
+            counts["habits"] += 1
+
+        for old_hid, logged_date, created_at in prepared_logs:
+            mapped_hid = habit_id_map.get(old_hid)
+            if mapped_hid is None:
+                counts["skipped"] += 1
+                continue
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO habit_logs (habit_id, logged_date, created_at) VALUES (?, ?, ?)",
+                (mapped_hid, logged_date, created_at),
+            )
+            if cur.rowcount > 0:
+                counts["habit_logs"] += 1
+            else:
+                counts["skipped"] += 1
+
+    counts["total_imported"] = sum(
+        counts[k] for k in ("tasks", "sessions", "notes", "snippets", "habits", "habit_logs")
+    )
+    return counts

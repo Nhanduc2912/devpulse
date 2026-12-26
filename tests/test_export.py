@@ -13,6 +13,7 @@ from devpulse.analytics import (
     compute_daily_stats,
     compute_focus_by_tag,
     compute_focus_by_task,
+    compute_focus_overview,
     compute_habit_progress,
     compute_priority_breakdown,
     compute_tag_breakdown,
@@ -20,6 +21,7 @@ from devpulse.analytics import (
     compute_weekly_stats,
 )
 from devpulse.export import (
+    export_focus_overview,
     export_focus_summary,
     export_habit_progress,
     export_priority_breakdown,
@@ -27,6 +29,7 @@ from devpulse.export import (
     export_stats,
     export_tag_breakdown,
     export_tag_focus,
+    import_snapshot,
 )
 from devpulse.storage import Storage
 
@@ -205,6 +208,58 @@ class ExportTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             export_tag_breakdown(items, fmt="xml")
+
+    def test_export_focus_overview_formats(self) -> None:
+        overview = compute_focus_overview(self.storage)
+        json_out = json.loads(export_focus_overview(overview, fmt="json"))
+        self.assertEqual(json_out["completed_sessions"], 1)
+        self.assertEqual(json_out["total_minutes"], 25)
+
+        csv_rows = list(csv.reader(io.StringIO(export_focus_overview(overview, fmt="csv"))))
+        self.assertEqual(csv_rows[0][0], "completed_sessions")
+        self.assertEqual(csv_rows[1][2], "25")
+
+        md_out = export_focus_overview(overview, fmt="md")
+        self.assertIn("# Focus Session Overview", md_out)
+        self.assertIn("Total focus time: 25m", md_out)
+
+        with self.assertRaises(ValueError):
+            export_focus_overview(overview, fmt="yaml")
+
+    def test_import_snapshot_remaps_ids_and_supports_dry_run(self) -> None:
+        backup_path = self.base / "backup.json"
+        export_snapshot(self.storage, fmt="json", output_path=backup_path)
+
+        target_db = Storage(self.base / "restored.db")
+        # Pre-seed an existing habit with the same name (case-insensitive) and one log
+        existing_habit = target_db.add_habit("daily code", target_per_week=7)
+        target_db.check_habit(existing_habit.id, on_date="2026-12-18")
+
+        dry = import_snapshot(target_db, backup_path, dry_run=True)
+        self.assertEqual(dry["tasks"], 1)
+        self.assertEqual(dry["sessions"], 1)
+        self.assertEqual(dry["habits"], 0)
+        self.assertEqual(dry["habit_logs"], 0)
+        self.assertEqual(dry["skipped"], 2)
+        self.assertEqual(target_db.list_tasks(), [])
+
+        applied = import_snapshot(target_db, backup_path)
+        self.assertEqual(applied["tasks"], 1)
+        self.assertEqual(applied["sessions"], 1)
+        self.assertEqual(applied["notes"], 1)
+        self.assertEqual(applied["snippets"], 1)
+        self.assertEqual(applied["skipped"], 2)
+        restored_tasks = target_db.list_tasks()
+        self.assertEqual(len(restored_tasks), 1)
+        restored_sessions = target_db.list_sessions()
+        self.assertEqual(restored_sessions[0].task_id, restored_tasks[0].id)
+
+        with self.assertRaises(ValueError):
+            import_snapshot(target_db, "{not json")
+        with self.assertRaises(ValueError):
+            import_snapshot(target_db, {"tasks": [{"title": ""}]})
+        with self.assertRaises(ValueError):
+            import_snapshot(target_db, backup_path, entity="invalid")
 
 
 if __name__ == "__main__":
