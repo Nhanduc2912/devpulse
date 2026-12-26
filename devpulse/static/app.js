@@ -31,6 +31,28 @@ function el(tag, className, text) {
   return node;
 }
 
+function renderEmptyState(list, message) {
+  const empty = el("li", "item-row");
+  empty.appendChild(el("p", "muted", message));
+  list.replaceChildren(empty);
+}
+
+function populateSelectOptions(select, defaultLabel, items, getValue, getLabel) {
+  if (!select) return;
+  const previous = select.value;
+  const options = [el("option", "", defaultLabel)];
+  options[0].value = "";
+  items.forEach((item) => {
+    const opt = el("option", "", getLabel(item));
+    opt.value = String(getValue(item));
+    options.push(opt);
+  });
+  select.replaceChildren(...options);
+  if (previous && items.some((item) => String(getValue(item)) === previous)) {
+    select.value = previous;
+  }
+}
+
 function setFeedback(message, isError = false) {
   const box = $("live-feedback");
   if (!box) return;
@@ -99,9 +121,7 @@ function renderTasks(tasks) {
   const list = $("task-list");
   $("task-count-badge").textContent = String(tasks.length);
   if (tasks.length === 0) {
-    const empty = el("li", "item-row");
-    empty.appendChild(el("p", "muted", "No tasks match the current filter."));
-    list.replaceChildren(empty);
+    renderEmptyState(list, "No tasks match the current filter.");
     return;
   }
 
@@ -210,9 +230,7 @@ function renderTimer(timerData) {
   const sessionList = $("session-list");
   const sessions = timerData.sessions || [];
   if (sessions.length === 0) {
-    const empty = el("li", "item-row");
-    empty.appendChild(el("p", "muted", "No focus sessions logged yet."));
-    sessionList.replaceChildren(empty);
+    renderEmptyState(sessionList, "No focus sessions logged yet.");
     return;
   }
 
@@ -256,9 +274,7 @@ function renderHabits(habits) {
   const list = $("habit-list");
   $("habit-count-badge").textContent = String(habits.length);
   if (habits.length === 0) {
-    const empty = el("li", "item-row");
-    empty.appendChild(el("p", "muted", "No habits tracked yet."));
-    list.replaceChildren(empty);
+    renderEmptyState(list, "No habits tracked yet.");
     return;
   }
 
@@ -483,9 +499,7 @@ function renderTrendChart(trendData) {
 function renderNotes(notes) {
   const list = $("note-list");
   if (notes.length === 0) {
-    const empty = el("li", "item-row");
-    empty.appendChild(el("p", "muted", "No notes saved yet."));
-    list.replaceChildren(empty);
+    renderEmptyState(list, "No notes saved yet.");
     return;
   }
 
@@ -525,9 +539,7 @@ function renderNotes(notes) {
 function renderSnippets(snippets) {
   const list = $("snippet-list");
   if (snippets.length === 0) {
-    const empty = el("li", "item-row");
-    empty.appendChild(el("p", "muted", "No snippets saved yet."));
-    list.replaceChildren(empty);
+    renderEmptyState(list, "No snippets saved yet.");
     return;
   }
 
@@ -610,25 +622,16 @@ async function loadTasks() {
   renderTasks(data.tasks || []);
 }
 
-function populateTaskSelect(select, tasks) {
-  if (!select) return;
-  const previous = select.value;
-  const options = [el("option", "", "None")];
-  options[0].value = "";
-  tasks.forEach((task) => {
-    const opt = el("option", "", `#${task.id} ${task.title}`);
-    opt.value = String(task.id);
-    options.push(opt);
-  });
-  select.replaceChildren(...options);
-  if (previous && tasks.some((t) => String(t.id) === previous)) {
-    select.value = previous;
-  }
-}
-
 function populateTimerTasks(tasks) {
-  populateTaskSelect($("timer-task-select"), tasks);
-  populateTaskSelect($("edit-session-task"), tasks);
+  [$("timer-task-select"), $("edit-session-task")].forEach((select) => {
+    populateSelectOptions(
+      select,
+      "None",
+      tasks,
+      (task) => task.id,
+      (task) => `#${task.id} ${task.title}`
+    );
+  });
 }
 
 function renderFocusOverview(overview) {
@@ -668,37 +671,24 @@ async function loadVault() {
 
 function populateTagFilters(tags) {
   [$("task-tag-filter"), $("vault-tag-filter")].forEach((select) => {
-    if (!select) return;
-    const previous = select.value;
-    const options = [el("option", "", "All tags")];
-    options[0].value = "";
-    tags.forEach((entry) => {
-      const opt = el("option", "", `${entry.tag} (${entry.count})`);
-      opt.value = entry.tag;
-      options.push(opt);
-    });
-    select.replaceChildren(...options);
-    if (previous && tags.some((entry) => entry.tag === previous)) {
-      select.value = previous;
-    }
+    populateSelectOptions(
+      select,
+      "All tags",
+      tags,
+      (entry) => entry.tag,
+      (entry) => `${entry.tag} (${entry.count})`
+    );
   });
 }
 
 function populateSnippetLanguages(languages) {
-  const select = $("snippet-lang-filter");
-  if (!select) return;
-  const previous = select.value;
-  const options = [el("option", "", "All languages")];
-  options[0].value = "";
-  languages.forEach((entry) => {
-    const opt = el("option", "", `${entry.language} (${entry.count})`);
-    opt.value = entry.language;
-    options.push(opt);
-  });
-  select.replaceChildren(...options);
-  if (previous && languages.some((entry) => entry.language === previous)) {
-    select.value = previous;
-  }
+  populateSelectOptions(
+    $("snippet-lang-filter"),
+    "All languages",
+    languages,
+    (entry) => entry.language,
+    (entry) => `${entry.language} (${entry.count})`
+  );
 }
 
 function renderInsights(priorities, tagFocus, tagActivity = []) {
@@ -723,9 +713,7 @@ function renderInsights(priorities, tagFocus, tagActivity = []) {
   const tagList = $("tag-focus-list");
   if (tagList) {
     if (tagFocus.length === 0) {
-      const empty = el("li", "item-row");
-      empty.appendChild(el("p", "muted", "No completed focus sessions in the last 30 days."));
-      tagList.replaceChildren(empty);
+      renderEmptyState(tagList, "No completed focus sessions in the last 30 days.");
     } else {
       const rows = tagFocus.slice(0, 6).map((item) => {
         const li = el("li", "item-row");
@@ -744,9 +732,7 @@ function renderInsights(priorities, tagFocus, tagActivity = []) {
   const activityList = $("tag-activity-list");
   if (activityList) {
     if (tagActivity.length === 0) {
-      const empty = el("li", "item-row");
-      empty.appendChild(el("p", "muted", "No tagged items yet."));
-      activityList.replaceChildren(empty);
+      renderEmptyState(activityList, "No tagged items yet.");
     } else {
       const rows = tagActivity.slice(0, 6).map((item) => {
         const li = el("li", "item-row");
@@ -797,9 +783,7 @@ function renderWorkspaceSearchResults(data) {
 
   container.hidden = false;
   if (entries.length === 0) {
-    const empty = el("li", "item-row");
-    empty.appendChild(el("p", "muted", `No matches found for "${data.query}".`));
-    list.replaceChildren(empty);
+    renderEmptyState(list, `No matches found for "${data.query}".`);
     return;
   }
 
@@ -945,9 +929,7 @@ async function renderHabitLogsList(habitId, habitName) {
   const data = await apiRequest(`/api/habits/${habitId}/logs?limit=20`);
   const logs = data.logs || [];
   if (logs.length === 0) {
-    const empty = el("li", "item-row");
-    empty.appendChild(el("p", "muted", "No check-ins recorded yet."));
-    list.replaceChildren(empty);
+    renderEmptyState(list, "No check-ins recorded yet.");
     return;
   }
   const rows = logs.map((entry) => {
@@ -987,6 +969,31 @@ async function openHabitLogsDialog(habit) {
   $("habit-log-date").value = new Date().toISOString().slice(0, 10);
   await renderHabitLogsList(habit.id, habit.name);
   showDialogModal(dialog);
+}
+
+function wireEditDialog({ dialogId, formId, cancelId, idInputId, buildUrl, buildPayload, feedback }) {
+  $(cancelId).addEventListener("click", () => {
+    closeDialogModal($(dialogId));
+  });
+  $(formId).addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const itemId = Number($(idInputId).value);
+    const submitBtn = event.target.querySelector('button[type="submit"]');
+    submitBtn.disabled = true;
+    try {
+      await apiRequest(buildUrl(itemId), {
+        method: "PATCH",
+        body: buildPayload(),
+      });
+      closeDialogModal($(dialogId));
+      setFeedback(feedback);
+      await refreshWorkspace();
+    } catch (err) {
+      setFeedback(err.message, true);
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
 }
 
 function wireEvents() {
@@ -1036,146 +1043,78 @@ function wireEvents() {
     }
   });
 
-  $("task-edit-cancel-btn").addEventListener("click", () => {
-    closeDialogModal($("task-edit-dialog"));
+  wireEditDialog({
+    dialogId: "task-edit-dialog",
+    formId: "task-edit-form",
+    cancelId: "task-edit-cancel-btn",
+    idInputId: "edit-task-id",
+    buildUrl: (id) => `/api/tasks/${id}`,
+    buildPayload: () => ({
+      title: $("edit-task-title").value,
+      priority: $("edit-task-priority").value,
+      tags: $("edit-task-tags").value,
+      due_date: $("edit-task-due").value || null,
+    }),
+    feedback: "Task updated.",
   });
 
-  $("task-edit-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const taskId = Number($("edit-task-id").value);
-    const submitBtn = event.target.querySelector('button[type="submit"]');
-    submitBtn.disabled = true;
-    try {
-      await apiRequest(`/api/tasks/${taskId}`, {
-        method: "PATCH",
-        body: {
-          title: $("edit-task-title").value,
-          priority: $("edit-task-priority").value,
-          tags: $("edit-task-tags").value,
-          due_date: $("edit-task-due").value || null,
-        },
-      });
-      closeDialogModal($("task-edit-dialog"));
-      setFeedback("Task updated.");
-      await refreshWorkspace();
-    } catch (err) {
-      setFeedback(err.message, true);
-    } finally {
-      submitBtn.disabled = false;
-    }
+  wireEditDialog({
+    dialogId: "note-edit-dialog",
+    formId: "note-edit-form",
+    cancelId: "note-edit-cancel-btn",
+    idInputId: "edit-note-id",
+    buildUrl: (id) => `/api/notes/${id}`,
+    buildPayload: () => ({
+      title: $("edit-note-title").value,
+      body: $("edit-note-body").value,
+      tags: $("edit-note-tags").value,
+    }),
+    feedback: "Note updated.",
   });
 
-  $("note-edit-cancel-btn").addEventListener("click", () => {
-    closeDialogModal($("note-edit-dialog"));
+  wireEditDialog({
+    dialogId: "snippet-edit-dialog",
+    formId: "snippet-edit-form",
+    cancelId: "snippet-edit-cancel-btn",
+    idInputId: "edit-snippet-id",
+    buildUrl: (id) => `/api/snippets/${id}`,
+    buildPayload: () => ({
+      title: $("edit-snippet-title").value,
+      language: $("edit-snippet-lang").value,
+      code: $("edit-snippet-code").value,
+      tags: $("edit-snippet-tags").value,
+    }),
+    feedback: "Snippet updated.",
   });
 
-  $("note-edit-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const noteId = Number($("edit-note-id").value);
-    const submitBtn = event.target.querySelector('button[type="submit"]');
-    submitBtn.disabled = true;
-    try {
-      await apiRequest(`/api/notes/${noteId}`, {
-        method: "PATCH",
-        body: {
-          title: $("edit-note-title").value,
-          body: $("edit-note-body").value,
-          tags: $("edit-note-tags").value,
-        },
-      });
-      closeDialogModal($("note-edit-dialog"));
-      setFeedback("Note updated.");
-      await refreshWorkspace();
-    } catch (err) {
-      setFeedback(err.message, true);
-    } finally {
-      submitBtn.disabled = false;
-    }
+  wireEditDialog({
+    dialogId: "habit-edit-dialog",
+    formId: "habit-edit-form",
+    cancelId: "habit-edit-cancel-btn",
+    idInputId: "edit-habit-id",
+    buildUrl: (id) => `/api/habits/${id}`,
+    buildPayload: () => ({
+      name: $("edit-habit-name").value,
+      target_per_week: Number($("edit-habit-target").value),
+    }),
+    feedback: "Habit updated.",
   });
 
-  $("snippet-edit-cancel-btn").addEventListener("click", () => {
-    closeDialogModal($("snippet-edit-dialog"));
-  });
-
-  $("snippet-edit-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const snippetId = Number($("edit-snippet-id").value);
-    const submitBtn = event.target.querySelector('button[type="submit"]');
-    submitBtn.disabled = true;
-    try {
-      await apiRequest(`/api/snippets/${snippetId}`, {
-        method: "PATCH",
-        body: {
-          title: $("edit-snippet-title").value,
-          language: $("edit-snippet-lang").value,
-          code: $("edit-snippet-code").value,
-          tags: $("edit-snippet-tags").value,
-        },
-      });
-      closeDialogModal($("snippet-edit-dialog"));
-      setFeedback("Snippet updated.");
-      await refreshWorkspace();
-    } catch (err) {
-      setFeedback(err.message, true);
-    } finally {
-      submitBtn.disabled = false;
-    }
-  });
-
-  $("habit-edit-cancel-btn").addEventListener("click", () => {
-    closeDialogModal($("habit-edit-dialog"));
-  });
-
-  $("habit-edit-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const habitId = Number($("edit-habit-id").value);
-    const submitBtn = event.target.querySelector('button[type="submit"]');
-    submitBtn.disabled = true;
-    try {
-      await apiRequest(`/api/habits/${habitId}`, {
-        method: "PATCH",
-        body: {
-          name: $("edit-habit-name").value,
-          target_per_week: Number($("edit-habit-target").value),
-        },
-      });
-      closeDialogModal($("habit-edit-dialog"));
-      setFeedback("Habit updated.");
-      await refreshWorkspace();
-    } catch (err) {
-      setFeedback(err.message, true);
-    } finally {
-      submitBtn.disabled = false;
-    }
-  });
-
-  $("session-edit-cancel-btn").addEventListener("click", () => {
-    closeDialogModal($("session-edit-dialog"));
-  });
-
-  $("session-edit-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const sessionId = Number($("edit-session-id").value);
-    const submitBtn = event.target.querySelector('button[type="submit"]');
-    const rawTaskId = $("edit-session-task").value;
-    submitBtn.disabled = true;
-    try {
-      await apiRequest(`/api/timer/${sessionId}`, {
-        method: "PATCH",
-        body: {
-          label: $("edit-session-label").value,
-          minutes: Number($("edit-session-minutes").value),
-          task_id: rawTaskId ? Number(rawTaskId) : null,
-        },
-      });
-      closeDialogModal($("session-edit-dialog"));
-      setFeedback("Focus session updated.");
-      await refreshWorkspace();
-    } catch (err) {
-      setFeedback(err.message, true);
-    } finally {
-      submitBtn.disabled = false;
-    }
+  wireEditDialog({
+    dialogId: "session-edit-dialog",
+    formId: "session-edit-form",
+    cancelId: "session-edit-cancel-btn",
+    idInputId: "edit-session-id",
+    buildUrl: (id) => `/api/timer/${id}`,
+    buildPayload: () => {
+      const rawTaskId = $("edit-session-task").value;
+      return {
+        label: $("edit-session-label").value,
+        minutes: Number($("edit-session-minutes").value),
+        task_id: rawTaskId ? Number(rawTaskId) : null,
+      };
+    },
+    feedback: "Focus session updated.",
   });
 
   $("session-status-filter").addEventListener("change", () => {
