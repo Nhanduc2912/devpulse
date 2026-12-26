@@ -224,8 +224,14 @@ function renderTimer(timerData) {
       el("p", "item-title", session.label),
       el("p", "item-meta", `${session.duration_minutes}m · ${session.status}${taskPart}`)
     );
-    li.appendChild(main);
+    li.append(main);
     if (session.status !== "running") {
+      const actions = el("div", "button-row");
+      const editBtn = el("button", "btn btn-secondary btn-sm", "Edit");
+      editBtn.type = "button";
+      editBtn.setAttribute("aria-label", `Edit focus session ${session.label}`);
+      editBtn.addEventListener("click", () => openSessionEditDialog(session));
+
       const delBtn = el("button", "btn btn-danger btn-sm", "Delete");
       delBtn.type = "button";
       delBtn.setAttribute("aria-label", `Delete focus session ${session.label}`);
@@ -238,7 +244,8 @@ function renderTimer(timerData) {
           setFeedback(err.message, true);
         }
       });
-      li.appendChild(delBtn);
+      actions.append(editBtn, delBtn);
+      li.appendChild(actions);
     }
     return li;
   });
@@ -594,8 +601,7 @@ async function loadTasks() {
   renderTasks(data.tasks || []);
 }
 
-function populateTimerTasks(tasks) {
-  const select = $("timer-task-select");
+function populateTaskSelect(select, tasks) {
   if (!select) return;
   const previous = select.value;
   const options = [el("option", "", "None")];
@@ -609,6 +615,25 @@ function populateTimerTasks(tasks) {
   if (previous && tasks.some((t) => String(t.id) === previous)) {
     select.value = previous;
   }
+}
+
+function populateTimerTasks(tasks) {
+  populateTaskSelect($("timer-task-select"), tasks);
+  populateTaskSelect($("edit-session-task"), tasks);
+}
+
+function renderFocusOverview(overview) {
+  const target = $("focus-overview-meta");
+  if (!target || !overview) return;
+  target.textContent = `30d: ${overview.completed_sessions} completed · ${overview.total_minutes}m total · avg ${overview.average_minutes}m · longest ${overview.longest_minutes}m`;
+}
+
+async function loadTimer() {
+  const params = new URLSearchParams({ limit: "6" });
+  const status = $("session-status-filter") ? $("session-status-filter").value : "";
+  if (status) params.set("status", status);
+  const timerData = await apiRequest(`/api/timer?${params.toString()}`);
+  renderTimer(timerData);
 }
 
 async function loadVault() {
@@ -751,11 +776,16 @@ function renderWorkspaceSearchResults(data) {
 
 async function refreshWorkspace() {
   const pill = $("server-status");
+  const sessionStatus = $("session-status-filter") ? $("session-status-filter").value : "";
+  const timerUrl = sessionStatus
+    ? `/api/timer?limit=6&status=${encodeURIComponent(sessionStatus)}`
+    : "/api/timer?limit=6";
   try {
     const [
       health,
       summary,
       timerData,
+      focusOverview,
       habitsData,
       openTasksData,
       langsData,
@@ -765,7 +795,8 @@ async function refreshWorkspace() {
     ] = await Promise.all([
       apiRequest("/api/health"),
       apiRequest("/api/summary"),
-      apiRequest("/api/timer?limit=6"),
+      apiRequest(timerUrl),
+      apiRequest("/api/stats/focus-overview?days=30"),
       apiRequest("/api/habits"),
       apiRequest("/api/tasks?status=todo"),
       apiRequest("/api/snippets/languages"),
@@ -777,6 +808,7 @@ async function refreshWorkspace() {
     await Promise.all([loadTasks(), loadTrends(), loadVault()]);
     renderSummary(summary);
     renderTimer(timerData);
+    renderFocusOverview(focusOverview);
     renderHabits(habitsData.habits || []);
     populateTimerTasks(openTasksData.tasks || []);
     renderInsights(
@@ -849,6 +881,16 @@ function openHabitEditDialog(habit) {
   $("edit-habit-id").value = String(habit.id);
   $("edit-habit-name").value = habit.name;
   $("edit-habit-target").value = String(habit.target_per_week);
+  showDialogModal(dialog);
+}
+
+function openSessionEditDialog(session) {
+  const dialog = $("session-edit-dialog");
+  if (!dialog) return;
+  $("edit-session-id").value = String(session.id);
+  $("edit-session-label").value = session.label;
+  $("edit-session-minutes").value = String(session.duration_minutes);
+  $("edit-session-task").value = session.task_id ? String(session.task_id) : "";
   showDialogModal(dialog);
 }
 
@@ -1010,6 +1052,39 @@ function wireEvents() {
     } finally {
       submitBtn.disabled = false;
     }
+  });
+
+  $("session-edit-cancel-btn").addEventListener("click", () => {
+    closeDialogModal($("session-edit-dialog"));
+  });
+
+  $("session-edit-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const sessionId = Number($("edit-session-id").value);
+    const submitBtn = event.target.querySelector('button[type="submit"]');
+    const rawTaskId = $("edit-session-task").value;
+    submitBtn.disabled = true;
+    try {
+      await apiRequest(`/api/timer/${sessionId}`, {
+        method: "PATCH",
+        body: {
+          label: $("edit-session-label").value,
+          minutes: Number($("edit-session-minutes").value),
+          task_id: rawTaskId ? Number(rawTaskId) : null,
+        },
+      });
+      closeDialogModal($("session-edit-dialog"));
+      setFeedback("Focus session updated.");
+      await refreshWorkspace();
+    } catch (err) {
+      setFeedback(err.message, true);
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  $("session-status-filter").addEventListener("change", () => {
+    loadTimer().catch((e) => setFeedback(e.message, true));
   });
 
   $("task-form").addEventListener("submit", async (event) => {

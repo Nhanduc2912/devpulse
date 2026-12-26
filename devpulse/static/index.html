@@ -245,7 +245,18 @@
             </div>
           </form>
 
-          <h3>Recent Sessions</h3>
+          <div class="card-header">
+            <h3>Recent Sessions</h3>
+            <div class="toolbar-controls">
+              <label for="session-status-filter" class="inline-label">Status</label>
+              <select id="session-status-filter" name="session_status">
+                <option value="">All</option>
+                <option value="completed">Completed</option>
+                <option value="stopped">Stopped</option>
+              </select>
+            </div>
+          </div>
+          <p id="focus-overview-meta" class="muted"></p>
           <ul id="session-list" class="compact-list"></ul>
         </section>
 
@@ -495,6 +506,35 @@
       </div>
       <div class="button-row">
         <button type="submit" class="btn btn-primary">Save Habit</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="session-edit-dialog" class="modal-dialog" closedby="any" aria-labelledby="session-edit-title">
+    <form id="session-edit-form" class="stack-form">
+      <div class="card-header">
+        <h2 id="session-edit-title">Edit Focus Session</h2>
+        <button id="session-edit-cancel-btn" type="button" class="btn btn-secondary btn-sm">Cancel</button>
+      </div>
+      <input id="edit-session-id" name="id" type="hidden">
+      <div class="form-row">
+        <div class="field field-grow">
+          <label for="edit-session-label">Session label</label>
+          <input id="edit-session-label" name="label" type="text" required maxlength="200">
+        </div>
+        <div class="field field-small">
+          <label for="edit-session-minutes">Minutes</label>
+          <input id="edit-session-minutes" name="minutes" type="number" min="1" max="600" required>
+        </div>
+      </div>
+      <div class="field">
+        <label for="edit-session-task">Linked task</label>
+        <select id="edit-session-task" name="task_id">
+          <option value="">None</option>
+        </select>
+      </div>
+      <div class="button-row">
+        <button type="submit" class="btn btn-primary">Save Session</button>
       </div>
     </form>
   </dialog>
