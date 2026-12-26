@@ -16,13 +16,14 @@ from devpulse.analytics import (
     compute_daily_stats,
     compute_focus_by_tag,
     compute_focus_by_task,
+    compute_focus_overview,
     compute_habit_progress,
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
     compute_weekly_stats,
 )
-from devpulse.export import export_snapshot
+from devpulse.export import export_snapshot, import_snapshot
 from devpulse.storage import HabitStreak, Storage
 
 EXPORT_CONTENT_TYPES: dict[str, str] = {
@@ -322,6 +323,14 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             )
             return True
 
+        if path == "/api/stats/focus-overview":
+            days = self._optional_int_param(query, "days")
+            overview = compute_focus_overview(
+                self.storage, days=days, end_date=end_or_date
+            )
+            self._send_json(HTTPStatus.OK, overview.to_dict())
+            return True
+
         focus_routes = {
             "/api/stats/focus-by-task": compute_focus_by_task,
             "/api/stats/focus-by-tag": compute_focus_by_tag,
@@ -568,6 +577,8 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 notes = self.storage.list_notes(
                     tag=self._first_param(query, "tag"),
                     search=self._first_param(query, "search"),
+                    since=self._first_param(query, "since"),
+                    until=self._first_param(query, "until"),
                 )
                 self._send_json(
                     HTTPStatus.OK,
@@ -581,6 +592,8 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     or self._first_param(query, "language"),
                     tag=self._first_param(query, "tag"),
                     search=self._first_param(query, "search"),
+                    since=self._first_param(query, "since"),
+                    until=self._first_param(query, "until"),
                 )
                 self._send_json(
                     HTTPStatus.OK,
@@ -643,6 +656,24 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                         "updated": updated,
                     },
                 )
+                return
+
+            if path == "/api/import":
+                data = self._read_json_body()
+                entity = data.get("entity", "all")
+                if not isinstance(entity, str):
+                    raise ValueError("Field 'entity' must be a string.")
+                dry_run = data.get("dry_run", False)
+                if not isinstance(dry_run, bool):
+                    raise ValueError("Field 'dry_run' must be a boolean.")
+                snapshot = data["snapshot"] if "snapshot" in data else data
+                counts = import_snapshot(
+                    self.storage,
+                    snapshot,
+                    entity=entity,
+                    dry_run=dry_run,
+                )
+                self._send_json(HTTPStatus.OK, {**counts, "dry_run": dry_run})
                 return
 
             task_match = self._parse_resource_path(path, "tasks")

@@ -139,6 +139,15 @@ class ServerApiTests(unittest.TestCase):
         status, bad_tag_stats = self._request_json("/api/stats/tags?days=0")
         self.assertEqual(status, 400)
 
+        status, focus_overview = self._request_json("/api/stats/focus-overview?days=7")
+        self.assertEqual(status, 200)
+        self.assertEqual(focus_overview["completed_sessions"], 2)
+        self.assertEqual(focus_overview["total_minutes"], 45)
+        self.assertEqual(focus_overview["linked_minutes"], 45)
+
+        status, bad_overview = self._request_json("/api/stats/focus-overview?days=0")
+        self.assertEqual(status, 400)
+
     def test_task_crud_and_filtering_endpoints(self) -> None:
         status, created = self._request_json(
             "/api/tasks",
@@ -441,6 +450,13 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(len(notes_list["notes"]), 1)
 
+        status, notes_ranged = self._request_json("/api/notes?since=2020-01-01")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(notes_ranged["notes"]), 1)
+
+        status, bad_notes_range = self._request_json("/api/notes?since=bad-date")
+        self.assertEqual(status, 400)
+
         status, single_note = self._request_json(f"/api/notes/{note_id}")
         self.assertEqual(status, 200)
         self.assertEqual(single_note["note"]["title"], "Design")
@@ -481,6 +497,11 @@ class ServerApiTests(unittest.TestCase):
         status, snippets_list = self._request_json("/api/snippets?lang=python")
         self.assertEqual(status, 200)
         self.assertEqual(len(snippets_list["snippets"]), 1)
+
+        status, bad_snip_range = self._request_json(
+            "/api/snippets?since=2026-12-20&until=2026-12-10"
+        )
+        self.assertEqual(status, 400)
 
         status, single_snip = self._request_json(f"/api/snippets/{snippet_id}")
         self.assertEqual(status, 200)
@@ -647,6 +668,51 @@ class ServerApiTests(unittest.TestCase):
         status, err = self._request_json("/api/export?format=xml")
         self.assertEqual(status, 400)
         self.assertIn("error", err)
+
+    def test_import_endpoint(self) -> None:
+        snapshot = {
+            "tasks": [{"id": 10, "title": "Imported via API", "priority": "high"}],
+            "sessions": [
+                {"label": "Imported sprint", "duration_minutes": 25, "task_id": 10}
+            ],
+            "notes": [{"title": "Imported note", "body": "Restored"}],
+        }
+        status, dry = self._request_json(
+            "/api/import",
+            method="POST",
+            body={"snapshot": snapshot, "dry_run": True},
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(dry["dry_run"])
+        self.assertEqual(dry["total_imported"], 3)
+        self.assertEqual(self.storage.list_tasks(), [])
+
+        status, applied = self._request_json(
+            "/api/import",
+            method="POST",
+            body=snapshot,
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(applied["dry_run"])
+        self.assertEqual(applied["tasks"], 1)
+        self.assertEqual(applied["sessions"], 1)
+        tasks = self.storage.list_tasks()
+        sessions = self.storage.list_sessions()
+        self.assertEqual(sessions[0].task_id, tasks[0].id)
+
+        status, bad_dry = self._request_json(
+            "/api/import",
+            method="POST",
+            body={"snapshot": snapshot, "dry_run": "yes"},
+        )
+        self.assertEqual(status, 400)
+
+        status, bad_payload = self._request_json(
+            "/api/import",
+            method="POST",
+            body={"tasks": [{"title": ""}]},
+        )
+        self.assertEqual(status, 400)
 
     def test_patch_and_payload_validation_edge_cases(self) -> None:
         status, bad_tags = self._request_json(
