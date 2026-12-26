@@ -20,6 +20,7 @@ class CompletionTests(unittest.TestCase):
             "habit",
             "stats",
             "export",
+            "import",
             "completion",
             "serve",
             "summary",
@@ -35,11 +36,15 @@ class CompletionTests(unittest.TestCase):
         self.assertIn("--priority", options["task:list"])
         self.assertIn("--due-soon", options["task:list"])
         self.assertIn("--search", options["note:list"])
+        self.assertIn("--since", options["note:list"])
+        self.assertIn("--since", options["snippet:list"])
         self.assertIn("edit", subcommands["timer"])
         self.assertIn("trends", subcommands["stats"])
         self.assertIn("weekly", subcommands["stats"])
         self.assertIn("focus", subcommands["stats"])
         self.assertIn("--by-tag", options["stats:focus"])
+        self.assertIn("--summary", options["stats:focus"])
+        self.assertIn("--dry-run", options["import"])
         self.assertIn("priorities", subcommands["stats"])
         self.assertIn("habits", subcommands["stats"])
         self.assertIn("tags", subcommands["stats"])

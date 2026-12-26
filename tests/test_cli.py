@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -517,6 +518,23 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Error:", out)
 
+        code, focus_summary = self._run_cli("stats", "focus", "--summary")
+        self.assertEqual(code, 0)
+        self.assertIn("Focus Overview", focus_summary)
+        self.assertIn("45m", focus_summary)
+
+        code, focus_summary_tbl = self._run_cli("stats", "focus", "--summary", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Completed sessions", focus_summary_tbl)
+
+        code, focus_summary_md = self._run_cli("stats", "focus", "--summary", "--format", "md")
+        self.assertEqual(code, 0)
+        self.assertIn("# Focus Session Overview", focus_summary_md)
+
+        code, conflict_focus = self._run_cli("stats", "focus", "--summary", "--by-tag")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", conflict_focus)
+
         self._run_cli("task", "add", "Overdue high", "--priority", "high", "--due", "2020-01-01")
         code, out = self._run_cli("stats", "priorities", "--as-of", "2026-12-18")
         self.assertEqual(code, 0)
@@ -613,6 +631,55 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Date", out)
         self.assertIn("Tasks Done", out)
+
+    def test_import_cli_and_vault_date_filters(self) -> None:
+        self._run_cli("task", "add", "Backup task", "--priority", "high")
+        self._run_cli("timer", "log", "Backup sprint", "--minutes", "30", "--task-id", "1")
+        self._run_cli("note", "add", "Backup note", "--body", "Keep safe")
+        self._run_cli("snippet", "add", "Echo", "--lang", "bash", "--code", "echo ok")
+
+        backup_json = Path(self.tmp_dir.name) / "snapshot.json"
+        code, _ = self._run_cli("export", "--format", "json", "--output", str(backup_json))
+        self.assertEqual(code, 0)
+
+        # Fresh data dir for restore
+        with tempfile.TemporaryDirectory() as restore_dir:
+            prev = os.environ["DEVPULSE_DATA_DIR"]
+            os.environ["DEVPULSE_DATA_DIR"] = restore_dir
+            try:
+                code, dry_out = self._run_cli("import", str(backup_json), "--dry-run", "--json")
+                self.assertEqual(code, 0)
+                dry_payload = json.loads(dry_out)
+                self.assertTrue(dry_payload["dry_run"])
+                self.assertEqual(dry_payload["total_imported"], 4)
+
+                code, imp_out = self._run_cli("import", str(backup_json))
+                self.assertEqual(code, 0)
+                self.assertIn("Imported 4 items", imp_out)
+
+                code, bad_note_range = self._run_cli("note", "list", "--since", "bad-date")
+                self.assertEqual(code, 1)
+                self.assertIn("Error:", bad_note_range)
+
+                code, bad_snip_range = self._run_cli(
+                    "snippet", "list", "--since", "2026-12-20", "--until", "2026-12-10"
+                )
+                self.assertEqual(code, 1)
+                self.assertIn("Error:", bad_snip_range)
+
+                code, note_filtered = self._run_cli("note", "list", "--since", "2020-01-01")
+                self.assertEqual(code, 0)
+                self.assertIn("Backup note", note_filtered)
+
+                code, snip_filtered = self._run_cli("snippet", "list", "--since", "2020-01-01")
+                self.assertEqual(code, 0)
+                self.assertIn("Echo", snip_filtered)
+            finally:
+                os.environ["DEVPULSE_DATA_DIR"] = prev
+
+        code, missing_import = self._run_cli("import", str(Path(self.tmp_dir.name) / "missing.json"))
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", missing_import)
 
     def test_completion_cli_command(self) -> None:
         code, out = self._run_cli("completion", "bash")

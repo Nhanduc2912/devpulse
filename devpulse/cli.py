@@ -15,6 +15,7 @@ from devpulse.analytics import (
     compute_daily_stats,
     compute_focus_by_tag,
     compute_focus_by_task,
+    compute_focus_overview,
     compute_habit_progress,
     compute_priority_breakdown,
     compute_tag_breakdown,
@@ -26,6 +27,7 @@ from devpulse.config import Config
 from devpulse.export import (
     SUPPORTED_ENTITIES,
     SUPPORTED_FORMATS,
+    export_focus_overview,
     export_focus_summary,
     export_habit_progress,
     export_priority_breakdown,
@@ -33,6 +35,7 @@ from devpulse.export import (
     export_stats,
     export_tag_breakdown,
     export_tag_focus,
+    import_snapshot,
 )
 from devpulse.formatting import render_progress_bar, render_table, supports_color
 from devpulse.server import create_server
@@ -287,6 +290,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Search notes by title, body, or tags.",
     )
     note_list.add_argument(
+        "--since",
+        default=None,
+        help="Include notes created on or after YYYY-MM-DD.",
+    )
+    note_list.add_argument(
+        "--until",
+        default=None,
+        help="Include notes created on or before YYYY-MM-DD.",
+    )
+    note_list.add_argument(
         "--table",
         action="store_true",
         help="Render notes as an aligned table.",
@@ -330,6 +343,16 @@ def build_parser() -> argparse.ArgumentParser:
     snippet_list.add_argument("--lang", default=None, help="Filter by language.")
     snippet_list.add_argument("--tag", default=None, help="Filter by tag.")
     snippet_list.add_argument("--search", default=None, help="Search title, code, or tags.")
+    snippet_list.add_argument(
+        "--since",
+        default=None,
+        help="Include snippets created on or after YYYY-MM-DD.",
+    )
+    snippet_list.add_argument(
+        "--until",
+        default=None,
+        help="Include snippets created on or before YYYY-MM-DD.",
+    )
     snippet_list.add_argument(
         "--table",
         action="store_true",
@@ -517,6 +540,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Group completed focus time by linked task tag instead of task.",
     )
     stats_focus.add_argument(
+        "--summary",
+        action="store_true",
+        help="Show aggregate focus session overview metrics.",
+    )
+    stats_focus.add_argument(
         "--table",
         action="store_true",
         help="Render focus breakdown as an aligned table.",
@@ -627,6 +655,27 @@ def build_parser() -> argparse.ArgumentParser:
         default_format="json",
         format_help="Export format (default: json).",
         output_help="Optional output file path.",
+    )
+
+    import_parser = subparsers.add_parser(
+        "import", help="Import DevPulse records from a JSON backup."
+    )
+    import_parser.add_argument("file", help="Path to a JSON snapshot backup file.")
+    import_parser.add_argument(
+        "--entity",
+        choices=list(SUPPORTED_ENTITIES),
+        default="all",
+        help="Entity subset to import (default: all).",
+    )
+    import_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Validate and preview import counts without writing to the database.",
+    )
+    import_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Print import summary as JSON.",
     )
 
     completion_parser = subparsers.add_parser(
@@ -1077,7 +1126,16 @@ def _handle_note(args: argparse.Namespace, storage: Storage) -> int:
         print(f"[{note.id}] Saved note: {note.title}{_format_tags(note.tags)}")
         return 0
     if args.note_action == "list":
-        notes = storage.list_notes(tag=args.tag, search=args.search)
+        try:
+            notes = storage.list_notes(
+                tag=args.tag,
+                search=args.search,
+                since=args.since,
+                until=args.until,
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
         if not notes:
             print("No notes found.")
             return 0
@@ -1145,11 +1203,17 @@ def _handle_snippet(args: argparse.Namespace, storage: Storage) -> int:
         )
         return 0
     if args.snippet_action == "list":
-        snippets = storage.list_snippets(
-            language=args.lang,
-            tag=args.tag,
-            search=args.search,
-        )
+        try:
+            snippets = storage.list_snippets(
+                language=args.lang,
+                tag=args.tag,
+                search=args.search,
+                since=args.since,
+                until=args.until,
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
         if not snippets:
             print("No snippets found.")
             return 0
@@ -1452,7 +1516,51 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             _print_stats_days_table(trends.days)
         return 0
     if args.stats_action == "focus":
+        if args.summary and args.by_tag:
+            print("Error: Cannot use --summary and --by-tag together.")
+            return 1
         try:
+            if args.summary:
+                overview = compute_focus_overview(
+                    storage, days=args.days, end_date=args.end_date
+                )
+                if args.format is not None:
+                    output_path = Path(args.output) if args.output else None
+                    content = export_focus_overview(
+                        overview, fmt=args.format, output_path=output_path
+                    )
+                    return _emit_export_result(
+                        content, args.format, "focus overview", output_path
+                    )
+                if args.table:
+                    _print_table(
+                        ["Metric", "Value"],
+                        [
+                            ["Completed sessions", overview.completed_sessions],
+                            ["Stopped sessions", overview.stopped_sessions],
+                            ["Total focus (m)", overview.total_minutes],
+                            ["Average session (m)", overview.average_minutes],
+                            ["Longest session (m)", overview.longest_minutes],
+                            ["Task-linked (m)", overview.linked_minutes],
+                            ["Unlinked (m)", overview.unlinked_minutes],
+                            ["Active focus days", overview.active_days],
+                        ],
+                    )
+                    return 0
+                print("Focus Overview")
+                print(
+                    f"  Sessions: {overview.completed_sessions} completed, "
+                    f"{overview.stopped_sessions} stopped"
+                )
+                print(
+                    f"  Time: {overview.total_minutes}m across {overview.active_days} active days "
+                    f"(avg {overview.average_minutes}m, longest {overview.longest_minutes}m)"
+                )
+                print(
+                    f"  Linkage: {overview.linked_minutes}m task-linked, "
+                    f"{overview.unlinked_minutes}m unlinked"
+                )
+                return 0
             if args.by_tag:
                 tag_items = compute_focus_by_tag(
                     storage, days=args.days, end_date=args.end_date
@@ -1623,6 +1731,31 @@ def _handle_export(args: argparse.Namespace, storage: Storage) -> int:
     return _emit_export_result(content, args.format, "backup", output_path)
 
 
+def _handle_import(args: argparse.Namespace, storage: Storage) -> int:
+    try:
+        counts = import_snapshot(
+            storage,
+            Path(args.file),
+            entity=args.entity,
+            dry_run=args.dry_run,
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+    if args.json:
+        print(json.dumps({**counts, "dry_run": args.dry_run}, indent=2))
+        return 0
+    prefix = "Dry run: would import" if args.dry_run else "Imported"
+    print(
+        f"{prefix} {counts['total_imported']} items "
+        f"(tasks: {counts['tasks']}, sessions: {counts['sessions']}, "
+        f"notes: {counts['notes']}, snippets: {counts['snippets']}, "
+        f"habits: {counts['habits']}, habit_logs: {counts['habit_logs']}, "
+        f"skipped: {counts['skipped']})."
+    )
+    return 0
+
+
 def _handle_serve(args: argparse.Namespace, storage: Storage) -> int:
     if args.port < 0 or args.port > 65535:
         print("Error: Port must be between 0 and 65535.")
@@ -1768,6 +1901,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "habit": _handle_habit,
         "stats": _handle_stats,
         "export": _handle_export,
+        "import": _handle_import,
         "serve": _handle_serve,
         "summary": _handle_summary,
         "tags": _handle_tags,
