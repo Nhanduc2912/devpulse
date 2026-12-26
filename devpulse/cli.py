@@ -120,11 +120,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="DAYS",
         help="Show open tasks due within DAYS (default: 7).",
     )
-    list_cmd.add_argument(
-        "--table",
-        action="store_true",
-        help="Render tasks as an aligned table.",
-    )
+    _add_table_option(list_cmd, "Render tasks as an aligned table.")
 
     done_cmd = task_sub.add_parser("done", help="Mark a task as completed.")
     done_cmd.add_argument("task_id", type=int, help="Numeric task ID.")
@@ -232,21 +228,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Filter sessions linked to a task ID.",
     )
-    timer_list.add_argument(
-        "--since",
-        default=None,
-        help="Include sessions on or after YYYY-MM-DD.",
-    )
-    timer_list.add_argument(
-        "--until",
-        default=None,
-        help="Include sessions on or before YYYY-MM-DD.",
-    )
-    timer_list.add_argument(
-        "--table",
-        action="store_true",
-        help="Render sessions as an aligned table.",
-    )
+    _add_date_range_options(timer_list, "sessions")
+    _add_table_option(timer_list, "Render sessions as an aligned table.")
 
     timer_sub.add_parser("status", help="Show the currently active focus session.")
 
@@ -289,30 +272,13 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Search notes by title, body, or tags.",
     )
-    note_list.add_argument(
-        "--since",
-        default=None,
-        help="Include notes created on or after YYYY-MM-DD.",
-    )
-    note_list.add_argument(
-        "--until",
-        default=None,
-        help="Include notes created on or before YYYY-MM-DD.",
-    )
-    note_list.add_argument(
-        "--table",
-        action="store_true",
-        help="Render notes as an aligned table.",
-    )
+    _add_date_range_options(note_list, "notes created")
+    _add_table_option(note_list, "Render notes as an aligned table.")
 
     note_search = note_sub.add_parser("search", help="Search notes.")
     note_search.add_argument("query", help="Search query for note title, body, or tags.")
     note_search.add_argument("--tag", default=None, help="Optional tag filter.")
-    note_search.add_argument(
-        "--table",
-        action="store_true",
-        help="Render matching notes as an aligned table.",
-    )
+    _add_table_option(note_search, "Render matching notes as an aligned table.")
 
     note_show = note_sub.add_parser("show", help="Show full note details.")
     note_show.add_argument("note_id", type=int, help="Numeric note ID.")
@@ -343,21 +309,8 @@ def build_parser() -> argparse.ArgumentParser:
     snippet_list.add_argument("--lang", default=None, help="Filter by language.")
     snippet_list.add_argument("--tag", default=None, help="Filter by tag.")
     snippet_list.add_argument("--search", default=None, help="Search title, code, or tags.")
-    snippet_list.add_argument(
-        "--since",
-        default=None,
-        help="Include snippets created on or after YYYY-MM-DD.",
-    )
-    snippet_list.add_argument(
-        "--until",
-        default=None,
-        help="Include snippets created on or before YYYY-MM-DD.",
-    )
-    snippet_list.add_argument(
-        "--table",
-        action="store_true",
-        help="Render snippets as an aligned table.",
-    )
+    _add_date_range_options(snippet_list, "snippets created")
+    _add_table_option(snippet_list, "Render snippets as an aligned table.")
 
     snippet_get = snippet_sub.add_parser("get", help="Print a saved snippet.")
     snippet_get.add_argument("snippet_id", type=int, help="Numeric snippet ID.")
@@ -374,11 +327,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     snippet_langs = snippet_sub.add_parser("langs", help="Show snippet counts by language.")
-    snippet_langs.add_argument(
-        "--table",
-        action="store_true",
-        help="Render language counts as an aligned table.",
-    )
+    _add_table_option(snippet_langs, "Render language counts as an aligned table.")
 
     snippet_rm = snippet_sub.add_parser("rm", help="Delete a snippet.")
     snippet_rm.add_argument("snippet_id", type=int, help="Numeric snippet ID.")
@@ -396,11 +345,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     habit_list = habit_sub.add_parser("list", help="List tracked habits.")
-    habit_list.add_argument(
-        "--table",
-        action="store_true",
-        help="Render habits as an aligned table.",
-    )
+    _add_table_option(habit_list, "Render habits as an aligned table.")
 
     habit_check = habit_sub.add_parser("check", help="Check in a habit for today or a date.")
     habit_check.add_argument("habit_id", type=int, help="Numeric habit ID.")
@@ -443,11 +388,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional reference date in YYYY-MM-DD format.",
     )
-    habit_streak.add_argument(
-        "--table",
-        action="store_true",
-        help="Render habit streaks as an aligned table.",
-    )
+    _add_table_option(habit_streak, "Render habit streaks as an aligned table.")
 
     habit_logs = habit_sub.add_parser(
         "logs", help="List recent check-in logs for a habit."
@@ -459,21 +400,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=20,
         help="Maximum check-in logs to display (default: 20).",
     )
-    habit_logs.add_argument(
-        "--since",
-        default=None,
-        help="Include check-ins on or after YYYY-MM-DD.",
-    )
-    habit_logs.add_argument(
-        "--until",
-        default=None,
-        help="Include check-ins on or before YYYY-MM-DD.",
-    )
-    habit_logs.add_argument(
-        "--table",
-        action="store_true",
-        help="Render check-in logs as an aligned table.",
-    )
+    _add_date_range_options(habit_logs, "check-ins")
+    _add_table_option(habit_logs, "Render check-in logs as an aligned table.")
 
     habit_rm = habit_sub.add_parser("rm", help="Delete a habit.")
     habit_rm.add_argument("habit_id", type=int, help="Numeric habit ID.")
@@ -514,11 +442,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Window end date in YYYY-MM-DD format (default: today UTC).",
     )
-    stats_trends.add_argument(
-        "--table",
-        action="store_true",
-        help="Include per-day breakdown table.",
-    )
+    _add_table_option(stats_trends, "Include per-day breakdown table.")
 
     stats_focus = stats_sub.add_parser(
         "focus", help="Show completed focus time grouped by task."
@@ -544,11 +468,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Show aggregate focus session overview metrics.",
     )
-    stats_focus.add_argument(
-        "--table",
-        action="store_true",
-        help="Render focus breakdown as an aligned table.",
-    )
+    _add_table_option(stats_focus, "Render focus breakdown as an aligned table.")
     _add_export_options(
         stats_focus,
         format_help="Optional structured export format (json, csv, md).",
@@ -563,11 +483,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional reference date in YYYY-MM-DD format (default: today UTC).",
     )
-    stats_priorities.add_argument(
-        "--table",
-        action="store_true",
-        help="Render priority breakdown as an aligned table.",
-    )
+    _add_table_option(stats_priorities, "Render priority breakdown as an aligned table.")
     _add_export_options(
         stats_priorities,
         format_help="Optional structured export format (json, csv, md).",
@@ -582,11 +498,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional reference date in YYYY-MM-DD format (default: today UTC).",
     )
-    stats_habits.add_argument(
-        "--table",
-        action="store_true",
-        help="Render habit progress as an aligned table.",
-    )
+    _add_table_option(stats_habits, "Render habit progress as an aligned table.")
     _add_export_options(
         stats_habits,
         format_help="Optional structured export format (json, csv, md).",
@@ -607,11 +519,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Window end date in YYYY-MM-DD format (default: today UTC).",
     )
-    stats_tags.add_argument(
-        "--table",
-        action="store_true",
-        help="Render tag breakdown as an aligned table.",
-    )
+    _add_table_option(stats_tags, "Render tag breakdown as an aligned table.")
     _add_export_options(
         stats_tags,
         format_help="Optional structured export format (json, csv, md).",
@@ -733,11 +641,7 @@ def build_parser() -> argparse.ArgumentParser:
         default="all",
         help="Entity scope for tag counts (default: all).",
     )
-    tags_parser.add_argument(
-        "--table",
-        action="store_true",
-        help="Render tag counts as an aligned table.",
-    )
+    _add_table_option(tags_parser, "Render tag counts as an aligned table.")
     tags_parser.add_argument(
         "--rename",
         nargs=2,
@@ -761,13 +665,32 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print search results as JSON.",
     )
-    search_parser.add_argument(
-        "--table",
-        action="store_true",
-        help="Render matching items as an aligned table.",
-    )
+    _add_table_option(search_parser, "Render matching items as an aligned table.")
 
     return parser
+
+
+def _add_date_range_options(
+    parser: argparse.ArgumentParser, entity_label: str
+) -> None:
+    parser.add_argument(
+        "--since",
+        default=None,
+        help=f"Include {entity_label} on or after YYYY-MM-DD.",
+    )
+    parser.add_argument(
+        "--until",
+        default=None,
+        help=f"Include {entity_label} on or before YYYY-MM-DD.",
+    )
+
+
+def _add_table_option(parser: argparse.ArgumentParser, help_text: str) -> None:
+    parser.add_argument(
+        "--table",
+        action="store_true",
+        help=help_text,
+    )
 
 
 def _add_export_options(
