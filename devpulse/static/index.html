@@ -193,6 +193,12 @@
               </select>
             </div>
             <div class="field">
+              <label for="task-tag-filter">Tag</label>
+              <select id="task-tag-filter" name="tag">
+                <option value="">All tags</option>
+              </select>
+            </div>
+            <div class="field">
               <label for="task-sort">Sort</label>
               <select id="task-sort" name="sort">
                 <option value="newest">Newest</option>
@@ -295,9 +301,15 @@
           <select id="snippet-lang-filter" name="language">
             <option value="">All languages</option>
           </select>
+          <label for="vault-tag-filter" class="inline-label">Tag</label>
+          <select id="vault-tag-filter" name="vault_tag">
+            <option value="">All tags</option>
+          </select>
           <button id="export-json-btn" type="button" class="btn btn-secondary">Export JSON</button>
           <button id="export-csv-btn" type="button" class="btn btn-secondary">Export CSV</button>
           <button id="export-md-btn" type="button" class="btn btn-secondary">Export Markdown</button>
+          <button id="import-json-btn" type="button" class="btn btn-secondary">Import JSON</button>
+          <input id="import-json-file" type="file" accept=".json,application/json" hidden>
         </div>
       </div>
       <div class="vault-grid">

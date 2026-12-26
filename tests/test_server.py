@@ -612,6 +612,9 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn('id="session-edit-dialog"', html)
             self.assertIn('id="session-status-filter"', html)
             self.assertIn('id="habit-logs-dialog"', html)
+            self.assertIn('id="task-tag-filter"', html)
+            self.assertIn('id="vault-tag-filter"', html)
+            self.assertIn('id="import-json-btn"', html)
 
         with urlopen(f"{self.base_url}/static/styles.css", timeout=5) as resp:
             self.assertEqual(resp.status, 200)
@@ -657,6 +660,10 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn("/api/stats/focus-overview", js)
             self.assertIn("habit-logs-dialog", js)
             self.assertIn("/logs?limit=20", js)
+            self.assertIn("task-tag-filter", js)
+            self.assertIn("vault-tag-filter", js)
+            self.assertIn("/api/tags", js)
+            self.assertIn("/api/import", js)
 
     def test_export_endpoint_formats(self) -> None:
         self.storage.add_task("Export via HTTP")

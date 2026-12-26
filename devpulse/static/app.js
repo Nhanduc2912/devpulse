@@ -591,6 +591,7 @@ async function loadTasks() {
   const params = new URLSearchParams();
   const status = $("task-status-filter").value;
   const priority = $("task-priority-filter").value;
+  const tag = $("task-tag-filter") ? $("task-tag-filter").value : "";
   const search = $("task-search").value.trim();
   const sort = $("task-sort").value;
   if (status === "overdue") {
@@ -601,6 +602,7 @@ async function loadTasks() {
     params.set("status", status);
   }
   if (priority) params.set("priority", priority);
+  if (tag) params.set("tag", tag);
   if (search) params.set("search", search);
   if (sort) params.set("sort", sort);
   const query = params.toString();
@@ -646,17 +648,40 @@ async function loadTimer() {
 async function loadVault() {
   const search = $("vault-search") ? $("vault-search").value.trim() : "";
   const lang = $("snippet-lang-filter") ? $("snippet-lang-filter").value : "";
-  const noteSuffix = search ? `?search=${encodeURIComponent(search)}` : "";
+  const tag = $("vault-tag-filter") ? $("vault-tag-filter").value : "";
+  const noteParams = new URLSearchParams();
+  if (search) noteParams.set("search", search);
+  if (tag) noteParams.set("tag", tag);
+  const noteQuery = noteParams.toString();
   const snipParams = new URLSearchParams();
   if (search) snipParams.set("search", search);
   if (lang) snipParams.set("lang", lang);
+  if (tag) snipParams.set("tag", tag);
   const snipQuery = snipParams.toString();
   const [notesData, snippetsData] = await Promise.all([
-    apiRequest(`/api/notes${noteSuffix}`),
+    apiRequest(`/api/notes${noteQuery ? `?${noteQuery}` : ""}`),
     apiRequest(`/api/snippets${snipQuery ? `?${snipQuery}` : ""}`),
   ]);
   renderNotes(notesData.notes || []);
   renderSnippets(snippetsData.snippets || []);
+}
+
+function populateTagFilters(tags) {
+  [$("task-tag-filter"), $("vault-tag-filter")].forEach((select) => {
+    if (!select) return;
+    const previous = select.value;
+    const options = [el("option", "", "All tags")];
+    options[0].value = "";
+    tags.forEach((entry) => {
+      const opt = el("option", "", `${entry.tag} (${entry.count})`);
+      opt.value = entry.tag;
+      options.push(opt);
+    });
+    select.replaceChildren(...options);
+    if (previous && tags.some((entry) => entry.tag === previous)) {
+      select.value = previous;
+    }
+  });
 }
 
 function populateSnippetLanguages(languages) {
@@ -734,7 +759,17 @@ function renderInsights(priorities, tagFocus, tagActivity = []) {
             `${item.tasks_open} open · ${item.tasks_done} done · ${item.notes} notes · ${item.snippets} snippets · ${item.focus_minutes}m`
           )
         );
-        li.appendChild(main);
+        const filterBtn = el("button", "btn btn-secondary btn-sm", "Filter");
+        filterBtn.type = "button";
+        filterBtn.setAttribute("aria-label", `Filter workspace by tag ${item.tag}`);
+        filterBtn.addEventListener("click", () => {
+          if ($("task-tag-filter")) $("task-tag-filter").value = item.tag;
+          if ($("vault-tag-filter")) $("vault-tag-filter").value = item.tag;
+          Promise.all([loadTasks(), loadVault()])
+            .then(() => setFeedback(`Filtered tasks and vault by tag "${item.tag}".`))
+            .catch((err) => setFeedback(err.message, true));
+        });
+        li.append(main, filterBtn);
         return li;
       });
       activityList.replaceChildren(...rows);
@@ -796,6 +831,7 @@ async function refreshWorkspace() {
       habitsData,
       openTasksData,
       langsData,
+      tagsData,
       prioData,
       tagFocusData,
       tagActivityData,
@@ -807,11 +843,13 @@ async function refreshWorkspace() {
       apiRequest("/api/habits"),
       apiRequest("/api/tasks?status=todo"),
       apiRequest("/api/snippets/languages"),
+      apiRequest("/api/tags"),
       apiRequest("/api/stats/priorities"),
       apiRequest("/api/stats/focus-by-tag?days=30"),
       apiRequest("/api/stats/tags?days=30"),
     ]);
     populateSnippetLanguages(langsData.languages || []);
+    populateTagFilters(tagsData.tags || []);
     await Promise.all([loadTasks(), loadTrends(), loadVault()]);
     renderSummary(summary);
     renderTimer(timerData);
@@ -1210,7 +1248,7 @@ function wireEvents() {
     }
   });
 
-  ["task-status-filter", "task-priority-filter", "task-sort"].forEach((id) => {
+  ["task-status-filter", "task-priority-filter", "task-tag-filter", "task-sort"].forEach((id) => {
     $(id).addEventListener("change", () => loadTasks().catch((e) => setFeedback(e.message, true)));
   });
   $("task-search").addEventListener("input", () => {
@@ -1220,6 +1258,9 @@ function wireEvents() {
     loadVault().catch((e) => setFeedback(e.message, true));
   });
   $("snippet-lang-filter").addEventListener("change", () => {
+    loadVault().catch((e) => setFeedback(e.message, true));
+  });
+  $("vault-tag-filter").addEventListener("change", () => {
     loadVault().catch((e) => setFeedback(e.message, true));
   });
 
@@ -1360,6 +1401,32 @@ function wireEvents() {
 
   $("export-md-btn").addEventListener("click", () => {
     window.location.assign("/api/export?format=md");
+  });
+
+  $("import-json-btn").addEventListener("click", () => {
+    $("import-json-file").click();
+  });
+
+  $("import-json-file").addEventListener("change", async (event) => {
+    const input = event.target;
+    const file = input.files && input.files[0];
+    if (!file) return;
+    try {
+      const raw = await file.text();
+      const parsed = JSON.parse(raw);
+      const res = await apiRequest("/api/import", {
+        method: "POST",
+        body: { snapshot: parsed },
+      });
+      setFeedback(
+        `Imported ${res.total_imported} items (${res.tasks} tasks, ${res.sessions} sessions, ${res.notes} notes, ${res.snippets} snippets, ${res.habits} habits).`
+      );
+      await refreshWorkspace();
+    } catch (err) {
+      setFeedback(err.message || "Failed to import JSON backup.", true);
+    } finally {
+      input.value = "";
+    }
   });
 }
 
