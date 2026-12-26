@@ -690,6 +690,110 @@ class DevPulseIntegrationTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=2)
 
+    def test_snapshot_import_focus_overview_and_vault_date_filters_round_trip(
+        self,
+    ) -> None:
+        self.assertEqual(
+            self._run("task", "add", "Migrate backup", "--priority", "high", "--tags", "ops")[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("timer", "log", "Backup work", "--minutes", "30", "--task-id", "1")[0],
+            0,
+        )
+        self.assertEqual(self._run("timer", "start", "Aborted sprint", "--minutes", "15")[0], 0)
+        self.assertEqual(self._run("timer", "stop")[0], 0)
+        self.assertEqual(
+            self._run("note", "add", "Backup runbook", "--body", "Verify checksums", "--tags", "ops")[0],
+            0,
+        )
+        self.assertEqual(
+            self._run(
+                "snippet",
+                "add",
+                "Dump DB",
+                "--lang",
+                "bash",
+                "--code",
+                "sqlite3 devpulse.db .dump",
+                "--tags",
+                "ops",
+            )[0],
+            0,
+        )
+        self.assertEqual(self._run("habit", "add", "Verify backups", "--target", "5")[0], 0)
+        self.assertEqual(self._run("habit", "check", "1", "--date", "2026-12-20")[0], 0)
+
+        code, overview_json = self._run("stats", "focus", "--summary", "--format", "json")
+        self.assertEqual(code, 0)
+        overview = json.loads(overview_json)
+        self.assertEqual(overview["completed_sessions"], 1)
+        self.assertEqual(overview["stopped_sessions"], 1)
+        self.assertEqual(overview["linked_minutes"], 30)
+
+        code, note_filtered = self._run("note", "list", "--since", "2020-01-01")
+        self.assertEqual(code, 0)
+        self.assertIn("Backup runbook", note_filtered)
+
+        backup_file = Path(self.tmp_dir.name) / "workspace-backup.json"
+        self.assertEqual(
+            self._run("export", "--format", "json", "--output", str(backup_file))[0], 0
+        )
+
+        with tempfile.TemporaryDirectory() as restore_dir:
+            prev_dir = os.environ["DEVPULSE_DATA_DIR"]
+            os.environ["DEVPULSE_DATA_DIR"] = restore_dir
+            try:
+                code, dry_out = self._run("import", str(backup_file), "--dry-run", "--json")
+                self.assertEqual(code, 0)
+                self.assertEqual(json.loads(dry_out)["total_imported"], 7)
+
+                code, imp_out = self._run("import", str(backup_file))
+                self.assertEqual(code, 0)
+                self.assertIn("Imported 7 items", imp_out)
+
+                storage = Storage(Config.from_env().db_path)
+                server = create_server(storage, host="127.0.0.1", port=0, quiet=True)
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                base = f"http://127.0.0.1:{server.server_port}"
+                try:
+                    with urlopen(f"{base}/api/stats/focus-overview", timeout=5) as resp:
+                        api_overview = json.loads(resp.read().decode("utf-8"))
+                        self.assertEqual(api_overview["completed_sessions"], 1)
+                        self.assertEqual(api_overview["stopped_sessions"], 1)
+                        self.assertEqual(api_overview["linked_minutes"], 30)
+
+                    with urlopen(f"{base}/api/notes?since=2020-01-01", timeout=5) as resp:
+                        notes = json.loads(resp.read().decode("utf-8"))["notes"]
+                        self.assertEqual([n["title"] for n in notes], ["Backup runbook"])
+
+                    with urlopen(f"{base}/api/snippets?since=2020-01-01", timeout=5) as resp:
+                        snips = json.loads(resp.read().decode("utf-8"))["snippets"]
+                        self.assertEqual([s["title"] for s in snips], ["Dump DB"])
+
+                    import_req = Request(
+                        f"{base}/api/import",
+                        data=json.dumps(
+                            {
+                                "snapshot": {
+                                    "tasks": [{"title": "Post-restore task", "priority": "medium"}]
+                                }
+                            }
+                        ).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    with urlopen(import_req, timeout=5) as resp:
+                        res = json.loads(resp.read().decode("utf-8"))
+                        self.assertEqual(res["tasks"], 1)
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    thread.join(timeout=2)
+            finally:
+                os.environ["DEVPULSE_DATA_DIR"] = prev_dir
+
 
 if __name__ == "__main__":
     unittest.main()
