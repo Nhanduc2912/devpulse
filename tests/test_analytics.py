@@ -13,6 +13,7 @@ from devpulse.analytics import (
     compute_daily_stats,
     compute_focus_by_tag,
     compute_focus_by_task,
+    compute_focus_overview,
     compute_habit_progress,
     compute_priority_breakdown,
     compute_tag_breakdown,
@@ -254,6 +255,39 @@ class AnalyticsTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             compute_tag_breakdown(self.storage, days=0)
+
+    def test_compute_focus_overview(self) -> None:
+        self._seed_dated_records()
+        self.storage.start_timer("Interrupted")
+        stopped = self.storage.stop_timer(completed=False)
+        assert stopped is not None
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute(
+                "UPDATE focus_sessions SET started_at = '2026-12-18T15:00:00+00:00', "
+                "ended_at = '2026-12-18T15:05:00+00:00' WHERE id = ?",
+                (stopped.id,),
+            )
+            conn.commit()
+        conn.close()
+
+        overall = compute_focus_overview(self.storage)
+        self.assertEqual(overall.completed_sessions, 2)
+        self.assertEqual(overall.stopped_sessions, 1)
+        self.assertEqual(overall.total_minutes, 75)
+        self.assertEqual(overall.average_minutes, 37.5)
+        self.assertEqual(overall.longest_minutes, 45)
+        self.assertEqual(overall.linked_minutes, 45)
+        self.assertEqual(overall.unlinked_minutes, 30)
+        self.assertEqual(overall.active_days, 2)
+        self.assertEqual(overall.to_dict()["total_minutes"], 75)
+
+        windowed = compute_focus_overview(self.storage, days=2, end_date="2026-12-18")
+        self.assertEqual(windowed.completed_sessions, 1)
+        self.assertEqual(windowed.stopped_sessions, 1)
+        self.assertEqual(windowed.total_minutes, 45)
+
+        with self.assertRaises(ValueError):
+            compute_focus_overview(self.storage, days=366)
 
 
 if __name__ == "__main__":

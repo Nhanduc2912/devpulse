@@ -148,6 +148,24 @@ class TagActivitySummary:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class FocusOverview:
+    """Aggregated focus session volume, averages, and task linkage stats."""
+
+    completed_sessions: int
+    stopped_sessions: int
+    total_minutes: int
+    average_minutes: float
+    longest_minutes: int
+    linked_minutes: int
+    unlinked_minutes: int
+    active_days: int
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize focus overview to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
 def _series_to_dict(stats: WeeklyStats | TrendStats) -> dict[str, Any]:
     payload = asdict(stats)
     payload["days"] = [day.to_dict() for day in stats.days]
@@ -276,21 +294,25 @@ def compute_trend_stats(
     )
 
 
+def _resolve_focus_window_bounds(
+    days: int | None = None,
+    end_date: str | None = None,
+) -> tuple[str | None, str | None]:
+    if days is None:
+        return None, None
+    if days < 1 or days > 365:
+        raise ValueError("Focus window days must be between 1 and 365.")
+    end = _resolve_date(end_date)
+    start = end - timedelta(days=days - 1)
+    return start.isoformat(), end.isoformat()
+
+
 def _completed_sessions_in_window(
     storage: Storage,
     days: int | None = None,
     end_date: str | None = None,
 ) -> list[Any]:
-    start_str: str | None = None
-    end_str: str | None = None
-    if days is not None:
-        if days < 1 or days > 365:
-            raise ValueError("Focus window days must be between 1 and 365.")
-        end = _resolve_date(end_date)
-        start = end - timedelta(days=days - 1)
-        start_str = start.isoformat()
-        end_str = end.isoformat()
-
+    start_str, end_str = _resolve_focus_window_bounds(days=days, end_date=end_date)
     sessions = []
     for session in storage.list_sessions(limit=100_000, status="completed"):
         if start_str is not None and end_str is not None:
@@ -299,6 +321,56 @@ def _completed_sessions_in_window(
                 continue
         sessions.append(session)
     return sessions
+
+
+def compute_focus_overview(
+    storage: Storage,
+    days: int | None = None,
+    end_date: str | None = None,
+) -> FocusOverview:
+    """Compute focus session totals, averages, and task-linkage metrics."""
+    start_str, end_str = _resolve_focus_window_bounds(days=days, end_date=end_date)
+    completed = 0
+    stopped = 0
+    total_minutes = 0
+    longest_minutes = 0
+    linked_minutes = 0
+    unlinked_minutes = 0
+    active_days: set[str] = set()
+
+    for session in storage.list_sessions(limit=100_000):
+        if session.status == "running":
+            continue
+        session_day = _date_part(session.ended_at or session.started_at)
+        if start_str is not None and end_str is not None:
+            if session_day is None or session_day < start_str or session_day > end_str:
+                continue
+        if session.status == "stopped":
+            stopped += 1
+            continue
+        if session.status == "completed":
+            completed += 1
+            total_minutes += session.duration_minutes
+            if session.duration_minutes > longest_minutes:
+                longest_minutes = session.duration_minutes
+            if session.task_id is not None:
+                linked_minutes += session.duration_minutes
+            else:
+                unlinked_minutes += session.duration_minutes
+            if session_day is not None:
+                active_days.add(session_day)
+
+    avg = round(total_minutes / completed, 1) if completed else 0.0
+    return FocusOverview(
+        completed_sessions=completed,
+        stopped_sessions=stopped,
+        total_minutes=total_minutes,
+        average_minutes=avg,
+        longest_minutes=longest_minutes,
+        linked_minutes=linked_minutes,
+        unlinked_minutes=unlinked_minutes,
+        active_days=len(active_days),
+    )
 
 
 def compute_focus_by_task(
@@ -517,13 +589,7 @@ def build_dashboard_summary(
     tasks = storage.list_tasks()
     open_tasks = sum(1 for task in tasks if task.status == "todo")
     done_tasks = sum(1 for task in tasks if task.status == "done")
-    overdue_tasks = sum(
-        1
-        for task in tasks
-        if task.status != "done"
-        and task.due_date is not None
-        and task.due_date < resolved_day
-    )
+    overdue_tasks = len(storage.list_tasks(overdue=True, as_of=resolved_day))
     due_soon_tasks = len(storage.list_tasks(due_within=7, as_of=resolved_day))
     completion_rate = round((done_tasks / len(tasks)) * 100, 1) if tasks else 0.0
     active_session = storage.get_active_session()
