@@ -5,12 +5,12 @@ A lightweight, modular developer productivity CLI and local dashboard built incr
 ## Features
 - **Tasks**: Manage tasks with priorities, tags, due dates, priority/overdue/due-soon filtering, detail inspection, editing, reopen, search, sorting, and completed-task cleanup (`task add/list/show/edit/done/reopen/rm/clear-done`)
 - **Focus Timer**: Start, stop, inspect, edit, filter (including `--since`/`--until`), delete, and log Pomodoro focus sessions (`timer start/stop/status/log/list/edit/rm`)
-- **Quick Notes**: Capture, edit, filter, and search tagged notes in your markdown journal (`note add/list/search/show/edit/rm`)
-- **Snippet Vault**: Save, edit, summarize by language, and retrieve reusable code snippets (`snippet add/list/get/edit/langs/rm`)
+- **Quick Notes**: Capture, edit, filter (including `--since`/`--until`), and search tagged notes in your markdown journal (`note add/list/search/show/edit/rm`)
+- **Snippet Vault**: Save, edit, filter (including `--since`/`--until`), summarize by language, and retrieve reusable code snippets (`snippet add/list/get/edit/langs/rm`)
 - **Habit Tracker**: Track daily coding habits, edits, date-ranged check-in history, streaks, and weekly progress (`habit add/list/edit/check/uncheck/logs/streak/rm`)
-- **Analytics, Tags, Search & Summary**: View and export daily, weekly, trend, priority breakdown, habit goal progress (with progress bars), cross-entity tag activity, and per-task or per-tag focus stats (`stats daily/weekly/trends/focus/priorities/habits/tags/export`), cross-entity tag counts & rename (`tags`, `tags --rename`), entity-scoped workspace search (`search`), or a single-screen snapshot (`summary`) with active day streaks
-- **Export & Completion**: Export backups as JSON, CSV, or Markdown (`export`) and generate option-aware shell completions (`completion`)
-- **Local Web Dashboard**: Built-in HTTP server (`serve`) with REST JSON API, global workspace search, interactive tasks (with priority, overdue, and due-soon filters, inline modal editing, and clear-done), timer task linking, habit check/uncheck & edit modal with weekly progress bars, notes/snippets search, language filter, edit modals & copy UI, priority, tag focus & tag activity insights with tag rename, JSON/CSV/Markdown exports, and SVG productivity trend charts
+- **Analytics, Tags, Search & Summary**: View and export daily, weekly, trend, priority breakdown, habit goal progress (with progress bars), cross-entity tag activity, focus overview (`stats focus --summary`), and per-task or per-tag focus stats (`stats daily/weekly/trends/focus/priorities/habits/tags/export`), cross-entity tag counts & rename (`tags`, `tags --rename`), entity-scoped workspace search (`search`), or a single-screen snapshot (`summary`) with active day streaks
+- **Export, Import & Completion**: Export backups as JSON, CSV, or Markdown (`export`), restore or dry-run merge JSON backups with ID remapping (`import`), and generate option-aware shell completions (`completion`)
+- **Local Web Dashboard**: Built-in HTTP server (`serve`) with REST JSON API, global workspace search, interactive tasks (with priority, tag, overdue, and due-soon filters, inline modal editing, and clear-done), focus timer with 30-day overview, status filter, task linking & session edit modal, habit check/uncheck, edit modal & check-in history modal, notes/snippets search, tag & language filters, edit modals & copy UI, clickable tag filtering, tag rename, JSON/CSV/Markdown exports, JSON backup import, and SVG productivity trend charts
 
 ## Quick Start
 ```bash
@@ -38,14 +38,14 @@ python -m devpulse timer rm 1
 
 # Quick notes
 python -m devpulse note add "Architecture note" --body "Use SQLite storage." --tags arch
-python -m devpulse note list --search sqlite
+python -m devpulse note list --search sqlite --since 2026-12-01 --until 2026-12-31
 python -m devpulse note edit 1 --body "Use SQLite storage with migrations."
 python -m devpulse note search sqlite
 python -m devpulse note show 1
 
 # Code snippets
 python -m devpulse snippet add "JSON load" --lang python --code "json.loads(raw)" --tags json
-python -m devpulse snippet list --lang python
+python -m devpulse snippet list --lang python --since 2026-12-01
 python -m devpulse snippet langs
 python -m devpulse snippet edit 1 --tags json,stdlib
 python -m devpulse snippet get 1
@@ -68,6 +68,7 @@ python -m devpulse stats weekly --breakdown
 python -m devpulse stats trends --days 14 --table
 python -m devpulse stats focus --table
 python -m devpulse stats focus --by-tag --format md
+python -m devpulse stats focus --summary --table
 python -m devpulse stats priorities --table
 python -m devpulse stats priorities --format csv
 python -m devpulse stats habits --table
@@ -76,6 +77,8 @@ python -m devpulse stats tags --table
 python -m devpulse stats tags --format csv
 python -m devpulse stats export --period weekly --format md --output weekly.md
 python -m devpulse export --format json --output backup.json
+python -m devpulse import backup.json --dry-run
+python -m devpulse import backup.json
 
 # Shell completion
 python -m devpulse completion powershell
@@ -88,15 +91,15 @@ python -m devpulse serve --host 127.0.0.1 --port 8420 --open
 - `GET /` — Interactive HTML/CSS/JS dashboard with SVG trend charts
 - `GET /api/health` — Server health and version metadata
 - `GET /api/summary` — Daily, weekly, task (including `tasks_overdue`, `tasks_due_soon`, and `task_completion_rate`), vault, `habits_on_track`, `active_day_streak`, and active timer overview
-- `GET /api/stats/daily`, `GET /api/stats/weekly`, `GET /api/stats/trends?days=14`, `GET /api/stats/focus-by-task`, `GET /api/stats/focus-by-tag`, `GET /api/stats/priorities`, `GET /api/stats/habits`, `GET /api/stats/tags` — Productivity metrics, trend series, per-task and per-tag focus totals, priority breakdown, weekly habit goal progress, and cross-entity tag activity breakdown
+- `GET /api/stats/daily`, `GET /api/stats/weekly`, `GET /api/stats/trends?days=14`, `GET /api/stats/focus-by-task`, `GET /api/stats/focus-by-tag`, `GET /api/stats/focus-overview`, `GET /api/stats/priorities`, `GET /api/stats/habits`, `GET /api/stats/tags` — Productivity metrics, trend series, per-task/per-tag focus totals, aggregate focus overview, priority breakdown, weekly habit goal progress, and cross-entity tag activity breakdown
 - `GET /api/tags` (supports `?entity=all|tasks|notes|snippets`), `POST /api/tags/rename` — Cross-entity tag usage counts and tag renaming
 - `GET /api/search?q=<query>` (supports `&entity=all|tasks|notes|snippets|habits`) — Unified or entity-scoped search across tasks, notes, snippets, and habits
 - `GET /api/tasks` (supports `?status=`, `?priority=`, `?tag=`, `?search=`, `?sort=`, `?overdue=true`, `?due_within=<days>`), `GET /api/tasks/<id>`, `POST /api/tasks`, `POST /api/tasks/clear-done`, `PATCH /api/tasks/<id>`, `POST /api/tasks/<id>/done`, `POST /api/tasks/<id>/reopen`, `DELETE /api/tasks/<id>`
 - `GET /api/timer` (supports `?status=`, `?task_id=`, `?since=`, `?until=`, `?limit=`), `GET /api/timer/<id>`, `POST /api/timer/start`, `POST /api/timer/stop`, `POST /api/timer/log`, `PATCH /api/timer/<id>`, `DELETE /api/timer/<id>`
 - `GET /api/habits`, `GET /api/habits/<id>`, `GET /api/habits/<id>/logs` (supports `?limit=`, `?since=`, `?until=`), `POST /api/habits`, `PATCH /api/habits/<id>`, `POST /api/habits/<id>/check`, `POST /api/habits/<id>/uncheck`, `DELETE /api/habits/<id>`
-- `GET /api/notes`, `GET /api/notes/<id>`, `POST /api/notes`, `PATCH /api/notes/<id>`, `DELETE /api/notes/<id>`
-- `GET /api/snippets`, `GET /api/snippets/<id>`, `GET /api/snippets/languages`, `POST /api/snippets`, `PATCH /api/snippets/<id>`, `DELETE /api/snippets/<id>`
-- `GET /api/export?format=json|csv|md` — Download snapshot backups
+- `GET /api/notes` (supports `?tag=`, `?search=`, `?since=`, `?until=`), `GET /api/notes/<id>`, `POST /api/notes`, `PATCH /api/notes/<id>`, `DELETE /api/notes/<id>`
+- `GET /api/snippets` (supports `?lang=`, `?tag=`, `?search=`, `?since=`, `?until=`), `GET /api/snippets/<id>`, `GET /api/snippets/languages`, `POST /api/snippets`, `PATCH /api/snippets/<id>`, `DELETE /api/snippets/<id>`
+- `GET /api/export?format=json|csv|md`, `POST /api/import` — Download snapshot backups or restore/dry-run merge JSON snapshots with ID remapping
 
 ## Running Tests
 ```bash
