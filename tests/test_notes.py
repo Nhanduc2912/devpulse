@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import closing
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -73,6 +75,26 @@ class StorageNoteTests(unittest.TestCase):
         self.assertIsNone(self.storage.update_note(999, title="Missing"))
         with self.assertRaises(ValueError):
             self.storage.update_note(note.id, title="   ")
+
+    def test_list_notes_date_range_filtering(self) -> None:
+        n1 = self.storage.add_note("Dec 10 note", body="alpha")
+        n2 = self.storage.add_note("Dec 18 note", body="beta")
+        with closing(sqlite3.connect(self.storage.db_path)) as conn:
+            conn.execute(
+                "UPDATE notes SET created_at = '2026-12-10T09:00:00+00:00' WHERE id = ?",
+                (n1.id,),
+            )
+            conn.execute(
+                "UPDATE notes SET created_at = '2026-12-18T12:00:00+00:00' WHERE id = ?",
+                (n2.id,),
+            )
+            conn.commit()
+
+        filtered = self.storage.list_notes(since="2026-12-15", until="2026-12-20")
+        self.assertEqual([n.id for n in filtered], [n2.id])
+
+        with self.assertRaises(ValueError):
+            self.storage.list_notes(since="2026-12-20", until="2026-12-10")
 
 
 if __name__ == "__main__":

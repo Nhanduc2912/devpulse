@@ -241,6 +241,19 @@ class Storage:
         return parsed_since, parsed_until
 
     @staticmethod
+    def _append_date_range_filters(
+        exact_filters: list[tuple[str, object]],
+        date_expr: str,
+        since: str | None,
+        until: str | None,
+    ) -> None:
+        parsed_since, parsed_until = Storage._validate_date_range(since, until)
+        if parsed_since is not None:
+            exact_filters.append((f"{date_expr} >= ?", parsed_since))
+        if parsed_until is not None:
+            exact_filters.append((f"{date_expr} <= ?", parsed_until))
+
+    @staticmethod
     def _parse_due_date(due_date: str | None) -> str | None:
         return Storage._parse_iso_date(due_date, field_name="due date")
 
@@ -679,21 +692,15 @@ class Storage:
             raise ValueError("Limit must be positive.")
         if status is not None and status not in {"running", "completed", "stopped"}:
             raise ValueError(f"Invalid session status: {status}")
-        parsed_since, parsed_until = self._validate_date_range(since, until)
 
         exact_filters: list[tuple[str, object]] = []
         if status is not None:
             exact_filters.append(("status = ?", status))
         if task_id is not None:
             exact_filters.append(("task_id = ?", task_id))
-        if parsed_since is not None:
-            exact_filters.append(
-                ("SUBSTR(COALESCE(ended_at, started_at), 1, 10) >= ?", parsed_since)
-            )
-        if parsed_until is not None:
-            exact_filters.append(
-                ("SUBSTR(COALESCE(ended_at, started_at), 1, 10) <= ?", parsed_until)
-            )
+        self._append_date_range_filters(
+            exact_filters, "SUBSTR(COALESCE(ended_at, started_at), 1, 10)", since, until
+        )
 
         query, params = self._build_filtered_query(
             "SELECT id, label, task_id, duration_minutes, started_at, ended_at, status FROM focus_sessions",
@@ -790,12 +797,22 @@ class Storage:
         )
 
     def list_notes(
-        self, tag: str | None = None, search: str | None = None
+        self,
+        tag: str | None = None,
+        search: str | None = None,
+        *,
+        since: str | None = None,
+        until: str | None = None,
     ) -> list[Note]:
-        """Return notes ordered newest first, optionally filtered by tag or search text."""
+        """Return notes ordered newest first, optionally filtered by tag, search, or dates."""
+        exact_filters: list[tuple[str, object]] = []
+        self._append_date_range_filters(
+            exact_filters, "SUBSTR(created_at, 1, 10)", since, until
+        )
         query, params = self._build_filtered_query(
             "SELECT id, title, body, tags, created_at FROM notes",
             "ORDER BY id DESC",
+            exact_filters=exact_filters,
             tag=tag,
             search=search,
             search_columns=("title", "body", "tags"),
@@ -896,11 +913,17 @@ class Storage:
         language: str | None = None,
         tag: str | None = None,
         search: str | None = None,
+        *,
+        since: str | None = None,
+        until: str | None = None,
     ) -> list[Snippet]:
         """Return snippets ordered newest first, optionally filtered."""
         exact_filters: list[tuple[str, object]] = []
         if language is not None and language.strip():
             exact_filters.append(("LOWER(language) = ?", language.strip().lower()))
+        self._append_date_range_filters(
+            exact_filters, "SUBSTR(created_at, 1, 10)", since, until
+        )
 
         query, params = self._build_filtered_query(
             "SELECT id, title, language, code, tags, created_at FROM snippets",
@@ -1197,14 +1220,10 @@ class Storage:
         """Return habit check-in logs ordered newest date first."""
         if limit is not None:
             self._validate_positive_int(limit, "Limit must be positive.")
-        parsed_since, parsed_until = self._validate_date_range(since, until)
         exact_filters: list[tuple[str, object]] = []
         if habit_id is not None:
             exact_filters.append(("habit_id = ?", habit_id))
-        if parsed_since is not None:
-            exact_filters.append(("logged_date >= ?", parsed_since))
-        if parsed_until is not None:
-            exact_filters.append(("logged_date <= ?", parsed_until))
+        self._append_date_range_filters(exact_filters, "logged_date", since, until)
 
         order_clause = "ORDER BY logged_date DESC, id DESC"
         if limit is not None:

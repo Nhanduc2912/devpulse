@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import closing
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -85,6 +87,26 @@ class StorageSnippetTests(unittest.TestCase):
         self.assertIsNone(self.storage.update_snippet(999, title="Missing"))
         with self.assertRaises(ValueError):
             self.storage.update_snippet(s1.id, code="   ")
+
+    def test_list_snippets_date_range_filtering(self) -> None:
+        s1 = self.storage.add_snippet("Old", "python", "x = 1")
+        s2 = self.storage.add_snippet("Recent", "python", "x = 2")
+        with closing(sqlite3.connect(self.storage.db_path)) as conn:
+            conn.execute(
+                "UPDATE snippets SET created_at = '2026-12-05T10:00:00+00:00' WHERE id = ?",
+                (s1.id,),
+            )
+            conn.execute(
+                "UPDATE snippets SET created_at = '2026-12-19T10:00:00+00:00' WHERE id = ?",
+                (s2.id,),
+            )
+            conn.commit()
+
+        filtered = self.storage.list_snippets(since="2026-12-10", until="2026-12-20")
+        self.assertEqual([s.id for s in filtered], [s2.id])
+
+        with self.assertRaises(ValueError):
+            self.storage.list_snippets(since="bad-date")
 
 
 if __name__ == "__main__":
