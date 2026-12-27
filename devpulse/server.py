@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 from devpulse import __version__
 from devpulse.analytics import (
     build_dashboard_summary,
+    compute_activity_heatmap,
     compute_daily_stats,
     compute_focus_by_tag,
     compute_focus_by_task,
@@ -331,6 +332,17 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, overview.to_dict())
             return True
 
+        if path == "/api/stats/activity":
+            days = self._parse_int_param(query, "days", 30)
+            items = compute_activity_heatmap(
+                self.storage, days=days, end_date=end_or_date
+            )
+            self._send_json(
+                HTTPStatus.OK,
+                {"window_days": days, "items": [item.to_dict() for item in items]},
+            )
+            return True
+
         focus_routes = {
             "/api/stats/focus-by-task": compute_focus_by_task,
             "/api/stats/focus-by-tag": compute_focus_by_tag,
@@ -483,14 +495,23 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         label = self._require_str(data, "label")
         minutes = self._optional_int(data, "minutes")
         task_id = self._optional_int(data, "task_id")
-        creator = (
-            self.storage.start_timer if action == "start" else self.storage.log_session
-        )
-        session = creator(
-            label,
-            duration_minutes=25 if minutes is None else minutes,
-            task_id=task_id,
-        )
+        resolved_minutes = 25 if minutes is None else minutes
+        if action == "start":
+            session = self.storage.start_timer(
+                label,
+                duration_minutes=resolved_minutes,
+                task_id=task_id,
+            )
+        else:
+            on_date = data.get("date")
+            if on_date is not None and not isinstance(on_date, str):
+                raise ValueError("Field 'date' must be a string.")
+            session = self.storage.log_session(
+                label,
+                duration_minutes=resolved_minutes,
+                task_id=task_id,
+                on_date=on_date,
+            )
         self._send_json(HTTPStatus.CREATED, {"session": asdict(session)})
 
     def do_GET(self) -> None:  # noqa: N802
@@ -658,6 +679,19 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if path == "/api/tags/remove":
+                data = self._read_json_body()
+                tag = self._require_str(data, "tag")
+                updated = self.storage.remove_tag(tag)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "tag": tag.strip().lower(),
+                        "updated": updated,
+                    },
+                )
+                return
+
             if path == "/api/import":
                 data = self._read_json_body()
                 entity = data.get("entity", "all")
@@ -703,6 +737,12 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
 
             if path == "/api/timer/log":
                 self._handle_timer_create_post("log")
+                return
+
+            if path == "/api/timer/clear-stopped":
+                self._drain_request_body()
+                deleted = self.storage.clear_stopped_sessions()
+                self._send_json(HTTPStatus.OK, {"deleted": deleted})
                 return
 
             if path == "/api/habits":

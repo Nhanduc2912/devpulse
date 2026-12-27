@@ -148,6 +148,15 @@ class ServerApiTests(unittest.TestCase):
         status, bad_overview = self._request_json("/api/stats/focus-overview?days=0")
         self.assertEqual(status, 400)
 
+        status, activity = self._request_json("/api/stats/activity?days=7")
+        self.assertEqual(status, 200)
+        self.assertEqual(activity["window_days"], 7)
+        self.assertEqual(len(activity["items"]), 7)
+        self.assertGreaterEqual(activity["items"][-1]["total_events"], 3)
+
+        status, bad_activity = self._request_json("/api/stats/activity?days=0")
+        self.assertEqual(status, 400)
+
     def test_task_crud_and_filtering_endpoints(self) -> None:
         status, created = self._request_json(
             "/api/tasks",
@@ -351,6 +360,29 @@ class ServerApiTests(unittest.TestCase):
             f"/api/timer/{logged_id}", method="DELETE"
         )
         self.assertEqual(status, 404)
+
+        status, dated_log = self._request_json(
+            "/api/timer/log",
+            method="POST",
+            body={"label": "Backdated sprint", "minutes": 15, "date": "2026-12-12"},
+        )
+        self.assertEqual(status, 201)
+        self.assertTrue(dated_log["session"]["started_at"].startswith("2026-12-12"))
+
+        status, bad_dated_log = self._request_json(
+            "/api/timer/log",
+            method="POST",
+            body={"label": "Bad date", "minutes": 15, "date": 123},
+        )
+        self.assertEqual(status, 400)
+
+        self.storage.start_timer("Aborted sprint", duration_minutes=10)
+        self.storage.stop_timer(completed=False)
+        status, cleared_stopped = self._request_json(
+            "/api/timer/clear-stopped", method="POST"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(cleared_stopped["deleted"], 1)
 
         # Habits
         status, habit = self._request_json(
@@ -558,6 +590,22 @@ class ServerApiTests(unittest.TestCase):
             "/api/tags/rename",
             method="POST",
             body={"old_tag": "terminal", "new_tag": "terminal"},
+        )
+        self.assertEqual(status, 400)
+
+        status, removed_tag = self._request_json(
+            "/api/tags/remove",
+            method="POST",
+            body={"tag": "terminal"},
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(removed_tag["tag"], "terminal")
+        self.assertEqual(removed_tag["updated"]["total"], 1)
+
+        status, bad_remove = self._request_json(
+            "/api/tags/remove",
+            method="POST",
+            body={"tag": "   "},
         )
         self.assertEqual(status, 400)
 
