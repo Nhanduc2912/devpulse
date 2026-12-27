@@ -7,7 +7,7 @@ from dataclasses import asdict
 import json
 import webbrowser
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 from devpulse import __version__
 from devpulse.analytics import (
@@ -392,11 +392,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional numeric habit ID.",
     )
-    habit_streak.add_argument(
-        "--as-of",
-        default=None,
-        help="Optional reference date in YYYY-MM-DD format.",
-    )
+    _add_as_of_option(habit_streak, "Optional reference date in YYYY-MM-DD format.")
     _add_table_option(habit_streak, "Render habit streaks as an aligned table.")
 
     habit_logs = habit_sub.add_parser(
@@ -426,11 +422,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     stats_weekly = stats_sub.add_parser("weekly", help="Show 7-day productivity summary.")
-    stats_weekly.add_argument(
-        "--end-date",
-        default=None,
-        help="Window end date in YYYY-MM-DD format (default: today UTC).",
-    )
+    _add_end_date_option(stats_weekly)
     stats_weekly.add_argument(
         "--breakdown",
         action="store_true",
@@ -446,11 +438,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=14,
         help="Number of days in trend window (1-90, default: 14).",
     )
-    stats_trends.add_argument(
-        "--end-date",
-        default=None,
-        help="Window end date in YYYY-MM-DD format (default: today UTC).",
-    )
+    _add_end_date_option(stats_trends)
     _add_table_option(stats_trends, "Include per-day breakdown table.")
 
     stats_focus = stats_sub.add_parser(
@@ -462,11 +450,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional lookback window in days (1-365).",
     )
-    stats_focus.add_argument(
-        "--end-date",
-        default=None,
-        help="Window end date in YYYY-MM-DD format (default: today UTC).",
-    )
+    _add_end_date_option(stats_focus)
     stats_focus.add_argument(
         "--by-tag",
         action="store_true",
@@ -487,11 +471,7 @@ def build_parser() -> argparse.ArgumentParser:
     stats_priorities = stats_sub.add_parser(
         "priorities", help="Show open, done, and overdue task counts by priority."
     )
-    stats_priorities.add_argument(
-        "--as-of",
-        default=None,
-        help="Optional reference date in YYYY-MM-DD format (default: today UTC).",
-    )
+    _add_as_of_option(stats_priorities)
     _add_table_option(stats_priorities, "Render priority breakdown as an aligned table.")
     _add_export_options(
         stats_priorities,
@@ -502,11 +482,7 @@ def build_parser() -> argparse.ArgumentParser:
     stats_habits = stats_sub.add_parser(
         "habits", help="Show weekly goal progress for tracked habits."
     )
-    stats_habits.add_argument(
-        "--as-of",
-        default=None,
-        help="Optional reference date in YYYY-MM-DD format (default: today UTC).",
-    )
+    _add_as_of_option(stats_habits)
     _add_table_option(stats_habits, "Render habit progress as an aligned table.")
     _add_export_options(
         stats_habits,
@@ -523,11 +499,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional lookback window in days (1-365) for focus minutes.",
     )
-    stats_tags.add_argument(
-        "--end-date",
-        default=None,
-        help="Window end date in YYYY-MM-DD format (default: today UTC).",
-    )
+    _add_end_date_option(stats_tags)
     _add_table_option(stats_tags, "Render tag breakdown as an aligned table.")
     _add_export_options(
         stats_tags,
@@ -544,11 +516,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=30,
         help="Number of days in activity window (1-365, default: 30).",
     )
-    stats_activity.add_argument(
-        "--end-date",
-        default=None,
-        help="Window end date in YYYY-MM-DD format (default: today UTC).",
-    )
+    _add_end_date_option(stats_activity)
     _add_table_option(stats_activity, "Render activity heatmap as an aligned table.")
     _add_export_options(
         stats_activity,
@@ -729,6 +697,25 @@ def _add_table_option(parser: argparse.ArgumentParser, help_text: str) -> None:
     )
 
 
+def _add_end_date_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--end-date",
+        default=None,
+        help="Window end date in YYYY-MM-DD format (default: today UTC).",
+    )
+
+
+def _add_as_of_option(
+    parser: argparse.ArgumentParser,
+    help_text: str = "Optional reference date in YYYY-MM-DD format (default: today UTC).",
+) -> None:
+    parser.add_argument(
+        "--as-of",
+        default=None,
+        help=help_text,
+    )
+
+
 def _add_export_options(
     parser: argparse.ArgumentParser,
     *,
@@ -799,6 +786,16 @@ def _require_any_update(*values: object) -> bool:
         return True
     print("Error: Specify at least one field to update.")
     return False
+
+
+def _delete_resource(
+    deleter: Callable[[int], bool], item_id: int, label: str
+) -> int:
+    if deleter(item_id):
+        print(f"Deleted {label} #{item_id}.")
+        return 0
+    print(f"{label[0].upper()}{label[1:]} #{item_id} not found.")
+    return 1
 
 
 def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
@@ -916,11 +913,7 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
         print(f"[{task.id}] Updated ({task.priority}): {task.title}{meta}")
         return 0
     if args.task_action == "rm":
-        if storage.delete_task(args.task_id):
-            print(f"Deleted task #{args.task_id}.")
-            return 0
-        print(f"Task #{args.task_id} not found.")
-        return 1
+        return _delete_resource(storage.delete_task, args.task_id, "task")
     if args.task_action == "clear-done":
         removed = storage.clear_completed_tasks()
         if removed == 0:
@@ -1056,11 +1049,7 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
         )
         return 0
     if args.timer_action == "rm":
-        if storage.delete_session(args.session_id):
-            print(f"Deleted focus session #{args.session_id}.")
-            return 0
-        print(f"Focus session #{args.session_id} not found.")
-        return 1
+        return _delete_resource(storage.delete_session, args.session_id, "focus session")
     if args.timer_action == "clear-stopped":
         removed = storage.clear_stopped_sessions()
         if removed == 0:
@@ -1145,11 +1134,7 @@ def _handle_note(args: argparse.Namespace, storage: Storage) -> int:
         print(f"[{note.id}] Updated note: {note.title}{_format_tags(note.tags)}")
         return 0
     if args.note_action == "rm":
-        if storage.delete_note(args.note_id):
-            print(f"Deleted note #{args.note_id}.")
-            return 0
-        print(f"Note #{args.note_id} not found.")
-        return 1
+        return _delete_resource(storage.delete_note, args.note_id, "note")
     return 1
 
 
@@ -1236,11 +1221,7 @@ def _handle_snippet(args: argparse.Namespace, storage: Storage) -> int:
             empty_message="No snippets found.",
         )
     if args.snippet_action == "rm":
-        if storage.delete_snippet(args.snippet_id):
-            print(f"Deleted snippet #{args.snippet_id}.")
-            return 0
-        print(f"Snippet #{args.snippet_id} not found.")
-        return 1
+        return _delete_resource(storage.delete_snippet, args.snippet_id, "snippet")
     return 1
 
 
@@ -1375,11 +1356,7 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
             print(f"#{log.id} {log.logged_date} (recorded {log.created_at})")
         return 0
     if args.habit_action == "rm":
-        if storage.delete_habit(args.habit_id):
-            print(f"Deleted habit #{args.habit_id}.")
-            return 0
-        print(f"Habit #{args.habit_id} not found.")
-        return 1
+        return _delete_resource(storage.delete_habit, args.habit_id, "habit")
     return 1
 
 
