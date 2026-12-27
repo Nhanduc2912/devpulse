@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 from devpulse.analytics import (
+    ActivityDay,
     DailyStats,
     FocusOverview,
     HabitProgress,
@@ -529,6 +530,57 @@ def export_focus_overview(
             f"- Average / longest session: {overview.average_minutes}m / {overview.longest_minutes}m",
             f"- Task-linked / unlinked focus: {overview.linked_minutes}m / {overview.unlinked_minutes}m",
         ]
+        content = "\n".join(lines) + "\n"
+
+    return _write_if_requested(content, output_path)
+
+
+def export_activity_heatmap(
+    items: Sequence[ActivityDay],
+    fmt: str = "json",
+    output_path: Path | None = None,
+) -> str:
+    """Export multi-day activity heatmap metrics in json, csv, or md format."""
+    _validate_format(fmt)
+    if fmt == "json":
+        content = _items_to_json(items)
+    elif fmt == "csv":
+        content = _rows_to_csv(
+            [
+                "date",
+                "tasks_completed",
+                "focus_sessions",
+                "focus_minutes",
+                "notes_created",
+                "snippets_created",
+                "habit_checkins",
+                "total_events",
+                "level",
+            ],
+            [
+                [
+                    item.date,
+                    item.tasks_completed,
+                    item.focus_sessions,
+                    item.focus_minutes,
+                    item.notes_created,
+                    item.snippets_created,
+                    item.habit_checkins,
+                    item.total_events,
+                    item.level,
+                ]
+                for item in items
+            ],
+        )
+    else:
+        lines = ["# Activity Heatmap", ""]
+        if not items:
+            lines.append("- _None_")
+        for item in items:
+            lines.append(
+                f"- {item.date}: {item.total_events} events (level {item.level}/4, "
+                f"{item.focus_minutes}m focus, {item.tasks_completed} tasks)"
+            )
         content = "\n".join(lines) + "\n"
 
     return _write_if_requested(content, output_path)

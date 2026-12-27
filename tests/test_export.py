@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from devpulse.analytics import (
+    compute_activity_heatmap,
     compute_daily_stats,
     compute_focus_by_tag,
     compute_focus_by_task,
@@ -21,6 +22,7 @@ from devpulse.analytics import (
     compute_weekly_stats,
 )
 from devpulse.export import (
+    export_activity_heatmap,
     export_focus_overview,
     export_focus_summary,
     export_habit_progress,
@@ -260,6 +262,24 @@ class ExportTests(unittest.TestCase):
             import_snapshot(target_db, {"tasks": [{"title": ""}]})
         with self.assertRaises(ValueError):
             import_snapshot(target_db, backup_path, entity="invalid")
+
+    def test_export_activity_heatmap_formats(self) -> None:
+        items = compute_activity_heatmap(self.storage, days=3, end_date="2026-12-18")
+        json_out = json.loads(export_activity_heatmap(items, fmt="json"))
+        self.assertEqual(len(json_out["items"]), 3)
+        self.assertEqual(json_out["items"][-1]["date"], "2026-12-18")
+
+        csv_rows = list(csv.reader(io.StringIO(export_activity_heatmap(items, fmt="csv"))))
+        self.assertEqual(csv_rows[0][0], "date")
+        self.assertEqual(csv_rows[0][-1], "level")
+        self.assertEqual(len(csv_rows), 4)
+
+        md_out = export_activity_heatmap(items, fmt="md")
+        self.assertIn("# Activity Heatmap", md_out)
+        self.assertIn("2026-12-18:", md_out)
+
+        with self.assertRaises(ValueError):
+            export_activity_heatmap(items, fmt="toml")
 
 
 if __name__ == "__main__":
