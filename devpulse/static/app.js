@@ -37,6 +37,28 @@ function renderEmptyState(list, message) {
   list.replaceChildren(empty);
 }
 
+function createActionButton(label, className, ariaLabel, onClick) {
+  const btn = el("button", className, label);
+  btn.type = "button";
+  if (ariaLabel) {
+    btn.setAttribute("aria-label", ariaLabel);
+  }
+  btn.addEventListener("click", onClick);
+  return btn;
+}
+
+function createDeleteButton({ url, ariaLabel, feedback, label = "Delete" }) {
+  return createActionButton(label, "btn btn-danger btn-sm", ariaLabel, async () => {
+    try {
+      await apiRequest(url, { method: "DELETE" });
+      setFeedback(feedback);
+      await refreshWorkspace();
+    } catch (err) {
+      setFeedback(err.message, true);
+    }
+  });
+}
+
 function populateSelectOptions(select, defaultLabel, items, getValue, getLabel) {
   if (!select) return;
   const previous = select.value;
@@ -143,55 +165,58 @@ function renderTasks(tasks) {
     main.append(title, meta);
 
     const actions = el("div", "button-row");
-    const editBtn = el("button", "btn btn-secondary btn-sm", "Edit");
-    editBtn.type = "button";
-    editBtn.setAttribute("aria-label", `Edit task ${task.title}`);
-    editBtn.addEventListener("click", () => openTaskEditDialog(task));
-    actions.appendChild(editBtn);
+    actions.appendChild(
+      createActionButton(
+        "Edit",
+        "btn btn-secondary btn-sm",
+        `Edit task ${task.title}`,
+        () => openTaskEditDialog(task)
+      )
+    );
 
     if (task.status !== "done") {
-      const doneBtn = el("button", "btn btn-secondary btn-sm", "Complete");
-      doneBtn.type = "button";
-      doneBtn.setAttribute("aria-label", `Complete task ${task.title}`);
-      doneBtn.addEventListener("click", async () => {
-        try {
-          await apiRequest(`/api/tasks/${task.id}/done`, { method: "POST" });
-          setFeedback(`Completed task "${task.title}".`);
-          await refreshWorkspace();
-        } catch (err) {
-          setFeedback(err.message, true);
-        }
-      });
-      actions.appendChild(doneBtn);
+      actions.appendChild(
+        createActionButton(
+          "Complete",
+          "btn btn-secondary btn-sm",
+          `Complete task ${task.title}`,
+          async () => {
+            try {
+              await apiRequest(`/api/tasks/${task.id}/done`, { method: "POST" });
+              setFeedback(`Completed task "${task.title}".`);
+              await refreshWorkspace();
+            } catch (err) {
+              setFeedback(err.message, true);
+            }
+          }
+        )
+      );
     } else {
-      const reopenBtn = el("button", "btn btn-secondary btn-sm", "Reopen");
-      reopenBtn.type = "button";
-      reopenBtn.setAttribute("aria-label", `Reopen task ${task.title}`);
-      reopenBtn.addEventListener("click", async () => {
-        try {
-          await apiRequest(`/api/tasks/${task.id}/reopen`, { method: "POST" });
-          setFeedback(`Reopened task "${task.title}".`);
-          await refreshWorkspace();
-        } catch (err) {
-          setFeedback(err.message, true);
-        }
-      });
-      actions.appendChild(reopenBtn);
+      actions.appendChild(
+        createActionButton(
+          "Reopen",
+          "btn btn-secondary btn-sm",
+          `Reopen task ${task.title}`,
+          async () => {
+            try {
+              await apiRequest(`/api/tasks/${task.id}/reopen`, { method: "POST" });
+              setFeedback(`Reopened task "${task.title}".`);
+              await refreshWorkspace();
+            } catch (err) {
+              setFeedback(err.message, true);
+            }
+          }
+        )
+      );
     }
 
-    const delBtn = el("button", "btn btn-danger btn-sm", "Delete");
-    delBtn.type = "button";
-    delBtn.setAttribute("aria-label", `Delete task ${task.title}`);
-    delBtn.addEventListener("click", async () => {
-      try {
-        await apiRequest(`/api/tasks/${task.id}`, { method: "DELETE" });
-        setFeedback(`Deleted task "${task.title}".`);
-        await refreshWorkspace();
-      } catch (err) {
-        setFeedback(err.message, true);
-      }
-    });
-    actions.appendChild(delBtn);
+    actions.appendChild(
+      createDeleteButton({
+        url: `/api/tasks/${task.id}`,
+        ariaLabel: `Delete task ${task.title}`,
+        feedback: `Deleted task "${task.title}".`,
+      })
+    );
 
     li.append(main, actions);
     return li;
@@ -245,24 +270,19 @@ function renderTimer(timerData) {
     li.append(main);
     if (session.status !== "running") {
       const actions = el("div", "button-row");
-      const editBtn = el("button", "btn btn-secondary btn-sm", "Edit");
-      editBtn.type = "button";
-      editBtn.setAttribute("aria-label", `Edit focus session ${session.label}`);
-      editBtn.addEventListener("click", () => openSessionEditDialog(session));
-
-      const delBtn = el("button", "btn btn-danger btn-sm", "Delete");
-      delBtn.type = "button";
-      delBtn.setAttribute("aria-label", `Delete focus session ${session.label}`);
-      delBtn.addEventListener("click", async () => {
-        try {
-          await apiRequest(`/api/timer/${session.id}`, { method: "DELETE" });
-          setFeedback(`Deleted session "${session.label}".`);
-          await refreshWorkspace();
-        } catch (err) {
-          setFeedback(err.message, true);
-        }
-      });
-      actions.append(editBtn, delBtn);
+      actions.append(
+        createActionButton(
+          "Edit",
+          "btn btn-secondary btn-sm",
+          `Edit focus session ${session.label}`,
+          () => openSessionEditDialog(session)
+        ),
+        createDeleteButton({
+          url: `/api/timer/${session.id}`,
+          ariaLabel: `Delete focus session ${session.label}`,
+          feedback: `Deleted session "${session.label}".`,
+        })
+      );
       li.appendChild(actions);
     }
     return li;
@@ -296,57 +316,50 @@ function renderHabits(habits) {
 
     const actions = el("div", "button-row");
     const checkedToday = Boolean(habit.checked_today);
-    const checkBtn = el(
-      "button",
+    const checkBtn = createActionButton(
+      checkedToday ? "Uncheck" : "Check In",
       `btn btn-sm ${checkedToday ? "btn-secondary" : "btn-primary"}`,
-      checkedToday ? "Uncheck" : "Check In"
-    );
-    checkBtn.type = "button";
-    checkBtn.setAttribute(
-      "aria-label",
-      `${checkedToday ? "Uncheck" : "Check in"} habit ${habit.name}`
-    );
-    checkBtn.addEventListener("click", async () => {
-      try {
-        const action = checkedToday ? "/uncheck" : "/check";
-        await apiRequest(`/api/habits/${habit.id}${action}`, {
-          method: "POST",
-          body: {},
-        });
-        setFeedback(
-          checkedToday
-            ? `Unchecked "${habit.name}" for today.`
-            : `Checked in "${habit.name}".`
-        );
-        await refreshWorkspace();
-      } catch (err) {
-        setFeedback(err.message, true);
+      `${checkedToday ? "Uncheck" : "Check in"} habit ${habit.name}`,
+      async () => {
+        try {
+          const action = checkedToday ? "/uncheck" : "/check";
+          await apiRequest(`/api/habits/${habit.id}${action}`, {
+            method: "POST",
+            body: {},
+          });
+          setFeedback(
+            checkedToday
+              ? `Unchecked "${habit.name}" for today.`
+              : `Checked in "${habit.name}".`
+          );
+          await refreshWorkspace();
+        } catch (err) {
+          setFeedback(err.message, true);
+        }
       }
-    });
+    );
 
-    const logsBtn = el("button", "btn btn-secondary btn-sm", "History");
-    logsBtn.type = "button";
-    logsBtn.setAttribute("aria-label", `View check-in history for ${habit.name}`);
-    logsBtn.addEventListener("click", () => {
-      openHabitLogsDialog(habit).catch((err) => setFeedback(err.message, true));
-    });
-
-    const editBtn = el("button", "btn btn-secondary btn-sm", "Edit");
-    editBtn.type = "button";
-    editBtn.setAttribute("aria-label", `Edit habit ${habit.name}`);
-    editBtn.addEventListener("click", () => openHabitEditDialog(habit));
-
-    const delBtn = el("button", "btn btn-danger btn-sm", "Remove");
-    delBtn.type = "button";
-    delBtn.setAttribute("aria-label", `Delete habit ${habit.name}`);
-    delBtn.addEventListener("click", async () => {
-      try {
-        await apiRequest(`/api/habits/${habit.id}`, { method: "DELETE" });
-        setFeedback(`Removed habit "${habit.name}".`);
-        await refreshWorkspace();
-      } catch (err) {
-        setFeedback(err.message, true);
+    const logsBtn = createActionButton(
+      "History",
+      "btn btn-secondary btn-sm",
+      `View check-in history for ${habit.name}`,
+      () => {
+        openHabitLogsDialog(habit).catch((err) => setFeedback(err.message, true));
       }
+    );
+
+    const editBtn = createActionButton(
+      "Edit",
+      "btn btn-secondary btn-sm",
+      `Edit habit ${habit.name}`,
+      () => openHabitEditDialog(habit)
+    );
+
+    const delBtn = createDeleteButton({
+      url: `/api/habits/${habit.id}`,
+      ariaLabel: `Delete habit ${habit.name}`,
+      feedback: `Removed habit "${habit.name}".`,
+      label: "Remove",
     });
 
     actions.append(checkBtn, logsBtn, editBtn, delBtn);
@@ -537,24 +550,19 @@ function renderNotes(notes) {
       el("p", "item-meta", note.body || "No body text.")
     );
     const actions = el("div", "button-row");
-    const editBtn = el("button", "btn btn-secondary btn-sm", "Edit");
-    editBtn.type = "button";
-    editBtn.setAttribute("aria-label", `Edit note ${note.title}`);
-    editBtn.addEventListener("click", () => openNoteEditDialog(note));
-
-    const delBtn = el("button", "btn btn-danger btn-sm", "Delete");
-    delBtn.type = "button";
-    delBtn.setAttribute("aria-label", `Delete note ${note.title}`);
-    delBtn.addEventListener("click", async () => {
-      try {
-        await apiRequest(`/api/notes/${note.id}`, { method: "DELETE" });
-        setFeedback(`Deleted note "${note.title}".`);
-        await refreshWorkspace();
-      } catch (err) {
-        setFeedback(err.message, true);
-      }
-    });
-    actions.append(editBtn, delBtn);
+    actions.append(
+      createActionButton(
+        "Edit",
+        "btn btn-secondary btn-sm",
+        `Edit note ${note.title}`,
+        () => openNoteEditDialog(note)
+      ),
+      createDeleteButton({
+        url: `/api/notes/${note.id}`,
+        ariaLabel: `Delete note ${note.title}`,
+        feedback: `Deleted note "${note.title}".`,
+      })
+    );
     li.append(main, actions);
     return li;
   });
@@ -578,37 +586,34 @@ function renderSnippets(snippets) {
       el("pre", "code-preview", snippet.code)
     );
     const actions = el("div", "button-row");
-    const editBtn = el("button", "btn btn-secondary btn-sm", "Edit");
-    editBtn.type = "button";
-    editBtn.setAttribute("aria-label", `Edit snippet ${snippet.title}`);
-    editBtn.addEventListener("click", () => openSnippetEditDialog(snippet));
+    const editBtn = createActionButton(
+      "Edit",
+      "btn btn-secondary btn-sm",
+      `Edit snippet ${snippet.title}`,
+      () => openSnippetEditDialog(snippet)
+    );
 
-    const copyBtn = el("button", "btn btn-secondary btn-sm", "Copy");
-    copyBtn.type = "button";
-    copyBtn.setAttribute("aria-label", `Copy snippet ${snippet.title}`);
-    copyBtn.addEventListener("click", async () => {
-      try {
-        if (!navigator.clipboard || !navigator.clipboard.writeText) {
-          throw new Error("Clipboard API unavailable.");
+    const copyBtn = createActionButton(
+      "Copy",
+      "btn btn-secondary btn-sm",
+      `Copy snippet ${snippet.title}`,
+      async () => {
+        try {
+          if (!navigator.clipboard || !navigator.clipboard.writeText) {
+            throw new Error("Clipboard API unavailable.");
+          }
+          await navigator.clipboard.writeText(snippet.code);
+          setFeedback(`Copied snippet "${snippet.title}".`);
+        } catch (err) {
+          setFeedback(err.message || "Unable to copy snippet.", true);
         }
-        await navigator.clipboard.writeText(snippet.code);
-        setFeedback(`Copied snippet "${snippet.title}".`);
-      } catch (err) {
-        setFeedback(err.message || "Unable to copy snippet.", true);
       }
-    });
+    );
 
-    const delBtn = el("button", "btn btn-danger btn-sm", "Delete");
-    delBtn.type = "button";
-    delBtn.setAttribute("aria-label", `Delete snippet ${snippet.title}`);
-    delBtn.addEventListener("click", async () => {
-      try {
-        await apiRequest(`/api/snippets/${snippet.id}`, { method: "DELETE" });
-        setFeedback(`Deleted snippet "${snippet.title}".`);
-        await refreshWorkspace();
-      } catch (err) {
-        setFeedback(err.message, true);
-      }
+    const delBtn = createDeleteButton({
+      url: `/api/snippets/${snippet.id}`,
+      ariaLabel: `Delete snippet ${snippet.title}`,
+      feedback: `Deleted snippet "${snippet.title}".`,
     });
     actions.append(editBtn, copyBtn, delBtn);
     li.append(main, actions);
@@ -1395,16 +1400,14 @@ function wireEvents() {
     }
   });
 
-  $("export-json-btn").addEventListener("click", () => {
-    window.location.assign("/api/export?format=json");
-  });
-
-  $("export-csv-btn").addEventListener("click", () => {
-    window.location.assign("/api/export?format=csv");
-  });
-
-  $("export-md-btn").addEventListener("click", () => {
-    window.location.assign("/api/export?format=md");
+  [
+    ["export-json-btn", "json"],
+    ["export-csv-btn", "csv"],
+    ["export-md-btn", "md"],
+  ].forEach(([btnId, fmt]) => {
+    $(btnId).addEventListener("click", () => {
+      window.location.assign(`/api/export?format=${fmt}`);
+    });
   });
 
   $("import-json-btn").addEventListener("click", () => {
