@@ -248,6 +248,28 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("not found", out)
 
+        code, dated_log = self._run_cli(
+            "timer", "log", "Retro sprint", "--minutes", "20", "--date", "2026-12-10"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Logged session #3: Retro sprint (20m)", dated_log)
+
+        code, bad_dated_log = self._run_cli(
+            "timer", "log", "Bad", "--minutes", "20", "--date", "not-a-date"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_dated_log)
+
+        self._run_cli("timer", "start", "Stopped sprint", "--minutes", "10")
+        self._run_cli("timer", "stop")
+        code, cleared = self._run_cli("timer", "clear-stopped")
+        self.assertEqual(code, 0)
+        self.assertIn("Cleared 1 stopped focus session.", cleared)
+
+        code, cleared_empty = self._run_cli("timer", "clear-stopped")
+        self.assertEqual(code, 0)
+        self.assertIn("No stopped focus sessions to clear.", cleared_empty)
+
     def test_note_cli_workflow(self) -> None:
         code, out = self._run_cli(
             "note",
@@ -598,6 +620,23 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Error:", bad_tag_stats)
 
+        code, activity_out = self._run_cli("stats", "activity", "--days", "5")
+        self.assertEqual(code, 0)
+        self.assertIn("events (L", activity_out)
+
+        code, activity_table = self._run_cli("stats", "activity", "--days", "3", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Date", activity_table)
+        self.assertIn("Events | Level", activity_table)
+
+        code, activity_csv = self._run_cli("stats", "activity", "--days", "3", "--format", "csv")
+        self.assertEqual(code, 0)
+        self.assertIn("date,tasks_completed,focus_sessions", activity_csv)
+
+        code, bad_activity = self._run_cli("stats", "activity", "--days", "0")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_activity)
+
     def test_export_cli_workflow(self) -> None:
         self._run_cli("task", "add", "Exportable task", "--priority", "high")
         self._run_cli("habit", "add", "Daily review")
@@ -778,6 +817,14 @@ class CliTaskTests(unittest.TestCase):
         code, bad_rename = self._run_cli("tags", "--rename", "core", "core")
         self.assertEqual(code, 1)
         self.assertIn("Error:", bad_rename)
+
+        code, conflict_tags = self._run_cli("tags", "--rename", "core", "alt", "--remove", "core")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", conflict_tags)
+
+        code, remove_out = self._run_cli("tags", "--remove", "core")
+        self.assertEqual(code, 0)
+        self.assertIn("Removed tag 'core' across 3 items", remove_out)
 
     def test_search_cli_command(self) -> None:
         self._run_cli("task", "add", "Cache layer", "--tags", "redis")

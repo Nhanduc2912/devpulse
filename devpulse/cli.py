@@ -12,6 +12,7 @@ from typing import Sequence
 from devpulse import __version__
 from devpulse.analytics import (
     build_dashboard_summary,
+    compute_activity_heatmap,
     compute_daily_stats,
     compute_focus_by_tag,
     compute_focus_by_task,
@@ -27,6 +28,7 @@ from devpulse.config import Config
 from devpulse.export import (
     SUPPORTED_ENTITIES,
     SUPPORTED_FORMATS,
+    export_activity_heatmap,
     export_focus_overview,
     export_focus_summary,
     export_habit_progress,
@@ -208,6 +210,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional linked task ID.",
     )
+    timer_log.add_argument(
+        "--date",
+        default=None,
+        help="Optional session date in YYYY-MM-DD format (default: today UTC).",
+    )
 
     timer_list = timer_sub.add_parser("list", help="List recent focus sessions.")
     timer_list.add_argument(
@@ -256,6 +263,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     timer_rm = timer_sub.add_parser("rm", help="Delete a focus session.")
     timer_rm.add_argument("session_id", type=int, help="Numeric session ID.")
+
+    timer_sub.add_parser("clear-stopped", help="Delete all stopped focus sessions.")
 
     note_parser = subparsers.add_parser("note", help="Manage quick notes and journal.")
     note_sub = note_parser.add_subparsers(dest="note_action", required=True)
@@ -526,6 +535,27 @@ def build_parser() -> argparse.ArgumentParser:
         output_help="Optional output file path (used with --format).",
     )
 
+    stats_activity = stats_sub.add_parser(
+        "activity", help="Show daily activity heatmap summary."
+    )
+    stats_activity.add_argument(
+        "--days",
+        type=int,
+        default=30,
+        help="Number of days in activity window (1-365, default: 30).",
+    )
+    stats_activity.add_argument(
+        "--end-date",
+        default=None,
+        help="Window end date in YYYY-MM-DD format (default: today UTC).",
+    )
+    _add_table_option(stats_activity, "Render activity heatmap as an aligned table.")
+    _add_export_options(
+        stats_activity,
+        format_help="Optional structured export format (json, csv, md).",
+        output_help="Optional output file path (used with --format).",
+    )
+
     stats_export = stats_sub.add_parser("export", help="Export daily, weekly, or trend stats.")
     stats_export.add_argument(
         "--period",
@@ -648,6 +678,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar=("OLD", "NEW"),
         default=None,
         help="Rename a tag across tasks, notes, and snippets.",
+    )
+    tags_parser.add_argument(
+        "--remove",
+        metavar="TAG",
+        default=None,
+        help="Remove a tag from all tasks, notes, and snippets.",
     )
 
     search_parser = subparsers.add_parser(
@@ -934,6 +970,7 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
                 args.label,
                 duration_minutes=args.minutes,
                 task_id=args.task_id,
+                on_date=args.date,
             )
         except ValueError as exc:
             print(f"Error: {exc}")
@@ -1024,6 +1061,14 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
             return 0
         print(f"Focus session #{args.session_id} not found.")
         return 1
+    if args.timer_action == "clear-stopped":
+        removed = storage.clear_stopped_sessions()
+        if removed == 0:
+            print("No stopped focus sessions to clear.")
+        else:
+            noun = "session" if removed == 1 else "sessions"
+            print(f"Cleared {removed} stopped focus {noun}.")
+        return 0
     return 1
 
 
@@ -1620,6 +1665,48 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             ),
             empty_message="No tagged items found.",
         )
+    if args.stats_action == "activity":
+        try:
+            items = compute_activity_heatmap(
+                storage, days=args.days, end_date=args.end_date
+            )
+            exported = _maybe_export_stats_items(
+                args, items, export_activity_heatmap, "activity heatmap"
+            )
+            if exported is not None:
+                return exported
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        return _render_stats_items(
+            items,
+            use_table=args.table,
+            headers=[
+                "Date",
+                "Events",
+                "Level",
+                "Tasks",
+                "Focus (m)",
+                "Notes",
+                "Snippets",
+                "Habits",
+            ],
+            row_builder=lambda item: [
+                item.date,
+                item.total_events,
+                f"{item.level}/4",
+                item.tasks_completed,
+                item.focus_minutes,
+                item.notes_created,
+                item.snippets_created,
+                item.habit_checkins,
+            ],
+            line_builder=lambda item: (
+                f"{item.date}: {item.total_events} events (L{item.level}) - "
+                f"{item.focus_minutes}m focus, {item.tasks_completed} tasks, "
+                f"{item.habit_checkins} habits"
+            ),
+        )
     if args.stats_action == "export":
         try:
             if args.period == "daily":
@@ -1745,6 +1832,9 @@ def _handle_summary(args: argparse.Namespace, storage: Storage) -> int:
 
 
 def _handle_tags(args: argparse.Namespace, storage: Storage) -> int:
+    if args.rename is not None and args.remove is not None:
+        print("Error: Cannot use --rename and --remove together.")
+        return 1
     if args.rename is not None:
         old_tag, new_tag = args.rename
         try:
@@ -1755,6 +1845,17 @@ def _handle_tags(args: argparse.Namespace, storage: Storage) -> int:
         print(
             f"Renamed tag '{old_tag.strip().lower()}' -> '{new_tag.strip().lower()}' "
             f"across {counts['total']} items "
+            f"(tasks: {counts['tasks']}, notes: {counts['notes']}, snippets: {counts['snippets']})."
+        )
+        return 0
+    if args.remove is not None:
+        try:
+            counts = storage.remove_tag(args.remove)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        print(
+            f"Removed tag '{args.remove.strip().lower()}' across {counts['total']} items "
             f"(tasks: {counts['tasks']}, notes: {counts['notes']}, snippets: {counts['snippets']})."
         )
         return 0
