@@ -794,6 +794,103 @@ class DevPulseIntegrationTests(unittest.TestCase):
             finally:
                 os.environ["DEVPULSE_DATA_DIR"] = prev_dir
 
+    def test_activity_heatmap_tag_removal_and_timer_cleanup_round_trip(self) -> None:
+        self.assertEqual(
+            self._run("task", "add", "Audit tags", "--tags", "legacy,core")[0], 0
+        )
+        self.assertEqual(
+            self._run("note", "add", "Tag memo", "--tags", "legacy,docs")[0], 0
+        )
+        self.assertEqual(
+            self._run(
+                "timer",
+                "log",
+                "Backdated sprint",
+                "--minutes",
+                "40",
+                "--task-id",
+                "1",
+                "--date",
+                "2026-12-18",
+            )[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("timer", "start", "Stopped run", "--minutes", "10")[0], 0
+        )
+        self.assertEqual(self._run("timer", "stop")[0], 0)
+
+        code, cleared_out = self._run("timer", "clear-stopped")
+        self.assertEqual(code, 0)
+        self.assertIn("Cleared 1 stopped focus session.", cleared_out)
+
+        code, activity_json = self._run(
+            "stats",
+            "activity",
+            "--days",
+            "3",
+            "--end-date",
+            "2026-12-18",
+            "--format",
+            "json",
+        )
+        self.assertEqual(code, 0)
+        activity_items = json.loads(activity_json)["items"]
+        self.assertEqual(len(activity_items), 3)
+        self.assertEqual(activity_items[-1]["focus_minutes"], 40)
+        self.assertEqual(activity_items[-1]["level"], 4)
+
+        code, removed_out = self._run("tags", "--remove", "legacy")
+        self.assertEqual(code, 0)
+        self.assertIn("Removed tag 'legacy' across 2 items", removed_out)
+
+        storage = Storage(Config.from_env().db_path)
+        server = create_server(storage, host="127.0.0.1", port=0, quiet=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with urlopen(
+                f"{base}/api/stats/activity?days=3&end_date=2026-12-18", timeout=5
+            ) as resp:
+                api_activity = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(api_activity["window_days"], 3)
+                self.assertEqual(api_activity["items"][-1]["focus_minutes"], 40)
+
+            log_req = Request(
+                f"{base}/api/timer/log",
+                data=json.dumps(
+                    {
+                        "label": "API backdated",
+                        "minutes": 20,
+                        "date": "2026-12-17",
+                    }
+                ).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urlopen(log_req, timeout=5) as resp:
+                logged = json.loads(resp.read().decode("utf-8"))["session"]
+                self.assertTrue(logged["started_at"].startswith("2026-12-17"))
+
+            remove_req = Request(
+                f"{base}/api/tags/remove",
+                data=json.dumps({"tag": "docs"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urlopen(remove_req, timeout=5) as resp:
+                removed = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(removed["updated"]["notes"], 1)
+
+            clear_req = Request(f"{base}/api/timer/clear-stopped", method="POST")
+            with urlopen(clear_req, timeout=5) as resp:
+                self.assertEqual(json.loads(resp.read().decode("utf-8"))["deleted"], 0)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
 
 if __name__ == "__main__":
     unittest.main()
