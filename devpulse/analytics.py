@@ -166,6 +166,25 @@ class FocusOverview:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class ActivityDay:
+    """Daily productivity event count and quantized heatmap level (0-4)."""
+
+    date: str
+    tasks_completed: int
+    focus_sessions: int
+    focus_minutes: int
+    notes_created: int
+    snippets_created: int
+    habit_checkins: int
+    total_events: int
+    level: int
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize activity day to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
 def _series_to_dict(stats: WeeklyStats | TrendStats) -> dict[str, Any]:
     payload = asdict(stats)
     payload["days"] = [day.to_dict() for day in stats.days]
@@ -618,3 +637,43 @@ def build_dashboard_summary(
         "top_streak": max((s.current_streak for s in streaks), default=0),
         "active_day_streak": compute_active_day_streak(storage, as_of=resolved_day),
     }
+
+
+def compute_activity_heatmap(
+    storage: Storage,
+    days: int = 30,
+    end_date: str | None = None,
+) -> list[ActivityDay]:
+    """Compute per-day activity counts and 0-4 intensity levels over 1..365 days."""
+    if days < 1 or days > 365:
+        raise ValueError("Activity window days must be between 1 and 365.")
+    _, _, daily_items = _collect_window(storage, days, end_date=end_date)
+    totals = [
+        d.tasks_completed
+        + d.focus_sessions
+        + d.notes_created
+        + d.snippets_created
+        + d.habit_checkins
+        for d in daily_items
+    ]
+    peak = max(totals, default=0)
+    heatmap: list[ActivityDay] = []
+    for day, total in zip(daily_items, totals):
+        if total == 0 or peak == 0:
+            level = 0
+        else:
+            level = min(4, max(1, (total * 4 + peak - 1) // peak))
+        heatmap.append(
+            ActivityDay(
+                date=day.date,
+                tasks_completed=day.tasks_completed,
+                focus_sessions=day.focus_sessions,
+                focus_minutes=day.focus_minutes,
+                notes_created=day.notes_created,
+                snippets_created=day.snippets_created,
+                habit_checkins=day.habit_checkins,
+                total_events=total,
+                level=level,
+            )
+        )
+    return heatmap

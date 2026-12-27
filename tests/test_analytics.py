@@ -10,6 +10,7 @@ from pathlib import Path
 from devpulse.analytics import (
     build_dashboard_summary,
     compute_active_day_streak,
+    compute_activity_heatmap,
     compute_daily_stats,
     compute_focus_by_tag,
     compute_focus_by_task,
@@ -288,6 +289,25 @@ class AnalyticsTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             compute_focus_overview(self.storage, days=366)
+
+    def test_compute_activity_heatmap(self) -> None:
+        self._seed_dated_records()
+        heatmap = compute_activity_heatmap(self.storage, days=4, end_date="2026-12-18")
+        self.assertEqual([d.date for d in heatmap], ["2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"])
+        by_date = {d.date: d for d in heatmap}
+        self.assertEqual(by_date["2026-12-15"].total_events, 1)
+        self.assertEqual(by_date["2026-12-15"].level, 1)
+        self.assertEqual(by_date["2026-12-16"].total_events, 1)
+        self.assertEqual(by_date["2026-12-17"].total_events, 0)
+        self.assertEqual(by_date["2026-12-17"].level, 0)
+        self.assertEqual(by_date["2026-12-18"].total_events, 4)
+        self.assertEqual(by_date["2026-12-18"].level, 4)
+        self.assertEqual(by_date["2026-12-18"].to_dict()["focus_minutes"], 45)
+
+        with self.assertRaises(ValueError):
+            compute_activity_heatmap(self.storage, days=0)
+        with self.assertRaises(ValueError):
+            compute_activity_heatmap(self.storage, days=366)
 
 
 if __name__ == "__main__":
