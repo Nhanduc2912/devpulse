@@ -136,6 +136,26 @@ class StorageTimerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.list_sessions(since="bad-date")
 
+    def test_log_session_on_date_and_clear_stopped(self) -> None:
+        dated = self.storage.log_session(
+            "Backdated sprint", duration_minutes=45, on_date="2026-12-15"
+        )
+        self.assertEqual(dated.started_at, "2026-12-15T12:00:00+00:00")
+        self.assertEqual(dated.ended_at, "2026-12-15T12:00:00+00:00")
+
+        with self.assertRaises(ValueError):
+            self.storage.log_session("Bad date", duration_minutes=20, on_date="2026-99-01")
+
+        self.storage.start_timer("Stopped run", duration_minutes=15)
+        self.storage.stop_timer(completed=False)
+        self.storage.start_timer("Active run", duration_minutes=25)
+
+        removed = self.storage.clear_stopped_sessions()
+        self.assertEqual(removed, 1)
+        self.assertEqual(self.storage.clear_stopped_sessions(), 0)
+        remaining = self.storage.list_sessions(limit=10)
+        self.assertEqual([s.id for s in remaining], [3, dated.id])
+
 
 if __name__ == "__main__":
     unittest.main()

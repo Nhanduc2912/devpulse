@@ -653,11 +653,20 @@ class Storage:
         )
 
     def log_session(
-        self, label: str, duration_minutes: int, task_id: int | None = None
+        self,
+        label: str,
+        duration_minutes: int,
+        task_id: int | None = None,
+        on_date: str | None = None,
     ) -> FocusSession:
-        """Record a completed focus session directly."""
+        """Record a completed focus session directly, optionally on a specific date."""
         cleaned = self._validate_session_inputs(label, duration_minutes, task_id)
-        now = self._now_iso()
+        parsed_date = self._parse_iso_date(on_date, field_name="session date")
+        now = (
+            f"{parsed_date}T12:00:00+00:00"
+            if parsed_date is not None
+            else self._now_iso()
+        )
         with self._connect() as conn:
             cursor = conn.execute(
                 (
@@ -714,6 +723,12 @@ class Storage:
     def delete_session(self, session_id: int) -> bool:
         """Delete a focus session by ID. Returns True if removed."""
         return self._delete_by_id("focus_sessions", session_id)
+
+    def clear_stopped_sessions(self) -> int:
+        """Delete all stopped focus sessions and return the number of rows removed."""
+        with self._connect() as conn:
+            cursor = conn.execute("DELETE FROM focus_sessions WHERE status = 'stopped'")
+            return int(cursor.rowcount)
 
     def update_session(
         self,
@@ -1063,6 +1078,17 @@ class Storage:
         return self._rewrite_tag_across_tables(
             source,
             lambda existing: (target if tag == source else tag for tag in existing),
+        )
+
+    def remove_tag(self, tag: str) -> dict[str, int]:
+        """Remove a tag from all tasks, notes, and snippets."""
+        source = self._validate_required_str(tag, "Tag").lower()
+        if "," in source:
+            raise ValueError("Tag names cannot contain commas.")
+
+        return self._rewrite_tag_across_tables(
+            source,
+            lambda existing: (item for item in existing if item != source),
         )
 
     def search_workspace(

@@ -335,6 +335,28 @@ class StorageTaskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.rename_tag("same", "SAME")
 
+    def test_remove_tag_across_entities(self) -> None:
+        t1 = self.storage.add_task("Cleanup", tags="legacy,api")
+        n1 = self.storage.add_note("Audit", tags="legacy")
+        s1 = self.storage.add_snippet("Old", language="python", code="pass", tags="legacy,util")
+
+        counts = self.storage.remove_tag("LEGACY")
+        self.assertEqual(counts, {"tasks": 1, "notes": 1, "snippets": 1, "total": 3})
+
+        updated_t1 = self.storage.get_task(t1.id)
+        updated_n1 = self.storage.get_note(n1.id)
+        updated_s1 = self.storage.get_snippet(s1.id)
+        assert updated_t1 and updated_n1 and updated_s1
+        self.assertEqual(updated_t1.tags, ("api",))
+        self.assertEqual(updated_n1.tags, ())
+        self.assertEqual(updated_s1.tags, ("util",))
+
+        self.assertEqual(self.storage.remove_tag("missing")["total"], 0)
+        with self.assertRaises(ValueError):
+            self.storage.remove_tag("  ")
+        with self.assertRaises(ValueError):
+            self.storage.remove_tag("a,b")
+
 
 if __name__ == "__main__":
     unittest.main()
