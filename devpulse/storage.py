@@ -1004,13 +1004,15 @@ class Storage:
             ).fetchall()
         return [(row["language"], int(row["cnt"])) for row in rows]
 
+    TAGGED_TABLES = ("tasks", "notes", "snippets")
+
     def count_tags(self, entity: str = "all") -> list[tuple[str, int]]:
         """Return (tag, count) pairs across tasks, notes, and/or snippets."""
         entity_tables = {
             "tasks": ("tasks",),
             "notes": ("notes",),
             "snippets": ("snippets",),
-            "all": ("tasks", "notes", "snippets"),
+            "all": self.TAGGED_TABLES,
         }
         tables = entity_tables.get(entity)
         if tables is None:
@@ -1026,6 +1028,29 @@ class Storage:
                         counts[tag] = counts.get(tag, 0) + 1
         return sorted(counts.items(), key=lambda item: (-item[1], item[0]))
 
+    def _rewrite_tag_across_tables(
+        self,
+        source_tag: str,
+        transform: Callable[[tuple[str, ...]], Iterable[str]],
+    ) -> dict[str, int]:
+        counts = {table: 0 for table in self.TAGGED_TABLES}
+        pattern = f"%,{source_tag},%"
+        with self._connect() as conn:
+            for table in self.TAGGED_TABLES:
+                rows = conn.execute(
+                    f"SELECT id, tags FROM {table} WHERE (',' || tags || ',') LIKE ?",
+                    (pattern,),
+                ).fetchall()
+                for row in rows:
+                    existing = self._deserialize_tags(row["tags"])
+                    _, updated_str = self._serialize_tags(transform(existing))
+                    conn.execute(
+                        f"UPDATE {table} SET tags = ? WHERE id = ?",
+                        (updated_str, row["id"]),
+                    )
+                    counts[table] += 1
+        return {**counts, "total": sum(counts.values())}
+
     def rename_tag(self, old_tag: str, new_tag: str) -> dict[str, int]:
         """Rename a tag across tasks, notes, and snippets, deduplicating collisions."""
         source = self._validate_required_str(old_tag, "Old tag").lower()
@@ -1035,25 +1060,10 @@ class Storage:
         if source == target:
             raise ValueError("New tag must be different from old tag.")
 
-        counts = {"tasks": 0, "notes": 0, "snippets": 0}
-        pattern = f"%,{source},%"
-        with self._connect() as conn:
-            for table in ("tasks", "notes", "snippets"):
-                rows = conn.execute(
-                    f"SELECT id, tags FROM {table} WHERE (',' || tags || ',') LIKE ?",
-                    (pattern,),
-                ).fetchall()
-                for row in rows:
-                    existing = self._deserialize_tags(row["tags"])
-                    _, updated_str = self._serialize_tags(
-                        target if tag == source else tag for tag in existing
-                    )
-                    conn.execute(
-                        f"UPDATE {table} SET tags = ? WHERE id = ?",
-                        (updated_str, row["id"]),
-                    )
-                    counts[table] += 1
-        return {**counts, "total": sum(counts.values())}
+        return self._rewrite_tag_across_tables(
+            source,
+            lambda existing: (target if tag == source else tag for tag in existing),
+        )
 
     def search_workspace(
         self, query: str, entity: str = "all"
