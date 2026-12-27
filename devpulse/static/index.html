@@ -125,6 +125,13 @@
         <p class="muted">Loading trend data…</p>
       </div>
       <div id="trend-summary-row" class="chart-summary"></div>
+      <div class="heatmap-block">
+        <div class="card-header heatmap-header">
+          <h3>Activity Heatmap (30d)</h3>
+          <span id="activity-heatmap-meta" class="muted">Loading activity…</span>
+        </div>
+        <div id="activity-heatmap-grid" class="heatmap-grid" role="list" aria-label="30-day activity heatmap"></div>
+      </div>
     </section>
 
     <div class="workspace-grid">
@@ -239,11 +246,17 @@
                 <input id="timer-minutes-input" name="minutes" type="number" min="1" max="240" value="25" required>
               </div>
             </div>
-            <div class="field">
-              <label for="timer-task-select">Linked task (optional)</label>
-              <select id="timer-task-select" name="task_id">
-                <option value="">None</option>
-              </select>
+            <div class="form-row">
+              <div class="field field-grow">
+                <label for="timer-task-select">Linked task (optional)</label>
+                <select id="timer-task-select" name="task_id">
+                  <option value="">None</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="timer-log-date">Log date (optional)</label>
+                <input id="timer-log-date" name="log_date" type="date">
+              </div>
             </div>
             <div class="button-row">
               <button type="submit" class="btn btn-primary">Start Timer</button>
@@ -260,6 +273,7 @@
                 <option value="completed">Completed</option>
                 <option value="stopped">Stopped</option>
               </select>
+              <button id="clear-stopped-sessions-btn" type="button" class="btn btn-secondary btn-sm">Clear Stopped</button>
             </div>
           </div>
           <p id="focus-overview-meta" class="muted"></p>

@@ -496,6 +496,31 @@ function renderTrendChart(trendData) {
   );
 }
 
+function renderActivityHeatmap(activityData) {
+  const grid = $("activity-heatmap-grid");
+  const meta = $("activity-heatmap-meta");
+  if (!grid || !meta) return;
+  const items = (activityData && activityData.items) || [];
+  if (items.length === 0) {
+    meta.textContent = "No activity data.";
+    grid.replaceChildren();
+    return;
+  }
+  const activeDays = items.filter((d) => d.total_events > 0).length;
+  const totalEvents = items.reduce((acc, d) => acc + Number(d.total_events || 0), 0);
+  meta.textContent = `${activeDays}/${items.length} active days · ${totalEvents} events`;
+  const cells = items.map((day) => {
+    const cell = el("div", "heatmap-cell");
+    const label = `${day.date}: ${day.total_events} events (${day.focus_minutes}m focus, ${day.tasks_completed} tasks, ${day.habit_checkins} habits)`;
+    cell.dataset.level = String(day.level || 0);
+    cell.title = label;
+    cell.setAttribute("role", "listitem");
+    cell.setAttribute("aria-label", label);
+    return cell;
+  });
+  grid.replaceChildren(...cells);
+}
+
 function renderNotes(notes) {
   const list = $("note-list");
   if (notes.length === 0) {
@@ -755,7 +780,26 @@ function renderInsights(priorities, tagFocus, tagActivity = []) {
             .then(() => setFeedback(`Filtered tasks and vault by tag "${item.tag}".`))
             .catch((err) => setFeedback(err.message, true));
         });
-        li.append(main, filterBtn);
+        const removeBtn = el("button", "btn btn-danger btn-sm", "Remove");
+        removeBtn.type = "button";
+        removeBtn.setAttribute("aria-label", `Remove tag ${item.tag}`);
+        removeBtn.addEventListener("click", async () => {
+          try {
+            const res = await apiRequest("/api/tags/remove", {
+              method: "POST",
+              body: { tag: item.tag },
+            });
+            setFeedback(
+              `Removed tag "${res.tag}" from ${res.updated.total} items.`
+            );
+            await refreshWorkspace();
+          } catch (err) {
+            setFeedback(err.message, true);
+          }
+        });
+        const tagActions = el("div", "button-row");
+        tagActions.append(filterBtn, removeBtn);
+        li.append(main, tagActions);
         return li;
       });
       activityList.replaceChildren(...rows);
@@ -819,6 +863,7 @@ async function refreshWorkspace() {
       prioData,
       tagFocusData,
       tagActivityData,
+      activityHeatmapData,
     ] = await Promise.all([
       apiRequest("/api/health"),
       apiRequest("/api/summary"),
@@ -831,6 +876,7 @@ async function refreshWorkspace() {
       apiRequest("/api/stats/priorities"),
       apiRequest("/api/stats/focus-by-tag?days=30"),
       apiRequest("/api/stats/tags?days=30"),
+      apiRequest("/api/stats/activity?days=30"),
     ]);
     populateSnippetLanguages(langsData.languages || []);
     populateTagFilters(tagsData.tags || []);
@@ -840,6 +886,7 @@ async function refreshWorkspace() {
     renderFocusOverview(focusOverview);
     renderHabits(habitsData.habits || []);
     populateTimerTasks(openTasksData.tasks || []);
+    renderActivityHeatmap(activityHeatmapData);
     renderInsights(
       prioData.items || [],
       tagFocusData.items || [],
@@ -1121,6 +1168,21 @@ function wireEvents() {
     loadTimer().catch((e) => setFeedback(e.message, true));
   });
 
+  $("clear-stopped-sessions-btn").addEventListener("click", async () => {
+    try {
+      const result = await apiRequest("/api/timer/clear-stopped", { method: "POST" });
+      const deleted = result.deleted ?? 0;
+      setFeedback(
+        deleted === 0
+          ? "No stopped focus sessions to clear."
+          : `Cleared ${deleted} stopped ${deleted === 1 ? "session" : "sessions"}.`
+      );
+      await refreshWorkspace();
+    } catch (err) {
+      setFeedback(err.message, true);
+    }
+  });
+
   $("habit-logs-close-btn").addEventListener("click", () => {
     closeDialogModal($("habit-logs-dialog"));
   });
@@ -1224,6 +1286,7 @@ function wireEvents() {
 
   $("timer-log-btn").addEventListener("click", async () => {
     const rawTaskId = $("timer-task-select") ? $("timer-task-select").value : "";
+    const logDate = $("timer-log-date") ? $("timer-log-date").value : "";
     try {
       await apiRequest("/api/timer/log", {
         method: "POST",
@@ -1231,9 +1294,11 @@ function wireEvents() {
           label: $("timer-label-input").value,
           minutes: Number($("timer-minutes-input").value),
           task_id: rawTaskId ? Number(rawTaskId) : null,
+          date: logDate || null,
         },
       });
       $("timer-label-input").value = "";
+      if ($("timer-log-date")) $("timer-log-date").value = "";
       setFeedback("Focus session logged.");
       await refreshWorkspace();
     } catch (err) {

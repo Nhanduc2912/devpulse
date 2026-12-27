@@ -680,3 +680,47 @@ dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
 }
+
+.heatmap-block {
+  margin-block-start: 1rem;
+  padding-block-start: 0.85rem;
+  border-block-start: 1px solid var(--border);
+}
+
+.heatmap-header {
+  margin-block-end: 0.5rem;
+}
+
+.heatmap-header h3 {
+  margin: 0;
+}
+
+.heatmap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(22px, 1fr));
+  gap: 0.35rem;
+}
+
+.heatmap-cell {
+  aspect-ratio: 1;
+  border-radius: 0.3rem;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+}
+
+.heatmap-cell[data-level="1"] {
+  background: color-mix(in srgb, var(--success) 25%, var(--surface-alt));
+}
+
+.heatmap-cell[data-level="2"] {
+  background: color-mix(in srgb, var(--success) 50%, var(--surface-alt));
+}
+
+.heatmap-cell[data-level="3"] {
+  background: color-mix(in srgb, var(--success) 75%, var(--surface-alt));
+}
+
+.heatmap-cell[data-level="4"] {
+  background: var(--success);
+  border-color: var(--success);
+}
