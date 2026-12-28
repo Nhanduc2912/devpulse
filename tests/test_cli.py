@@ -185,6 +185,18 @@ class CliTaskTests(unittest.TestCase):
         self.assertIn("Fix auth bug", out)
         self.assertNotIn("Refactor CSS", out)
 
+        self._run_cli("task", "add", "Untagged chore")
+        code, untagged_out = self._run_cli("task", "list", "--untagged")
+        self.assertEqual(code, 0)
+        self.assertIn("Untagged chore", untagged_out)
+        self.assertNotIn("Fix auth bug", untagged_out)
+
+        code, bad_tag_combo = self._run_cli(
+            "task", "list", "--tag", "auth", "--untagged"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_tag_combo)
+
     def test_task_add_invalid_due_returns_error(self) -> None:
         code, out = self._run_cli("task", "add", "Bad task", "--due", "invalid-date")
         self.assertEqual(code, 1)
@@ -253,6 +265,19 @@ class CliTaskTests(unittest.TestCase):
         )
         self.assertEqual(code, 0)
         self.assertIn("Logged session #3: Retro sprint (20m)", dated_log)
+
+        code, search_out = self._run_cli("timer", "list", "--search", "retro")
+        self.assertEqual(code, 0)
+        self.assertIn("Retro sprint", search_out)
+
+        code, show_out = self._run_cli("timer", "show", "3")
+        self.assertEqual(code, 0)
+        self.assertIn("# Focus Session #3: Retro sprint", show_out)
+        self.assertIn("Duration: 20m", show_out)
+
+        code, show_missing = self._run_cli("timer", "show", "999")
+        self.assertEqual(code, 1)
+        self.assertIn("not found", show_missing)
 
         code, bad_dated_log = self._run_cli(
             "timer", "log", "Bad", "--minutes", "20", "--date", "not-a-date"
@@ -637,6 +662,24 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Error:", bad_activity)
 
+        code, weekday_out = self._run_cli("stats", "weekdays", "--days", "7")
+        self.assertEqual(code, 0)
+        self.assertIn("Monday:", weekday_out)
+
+        code, weekday_tbl = self._run_cli("stats", "weekdays", "--days", "7", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Weekday", weekday_tbl)
+        self.assertIn("Events | Tasks", weekday_tbl)
+        self.assertIn("Wednesday", weekday_tbl)
+
+        code, weekday_csv = self._run_cli("stats", "weekdays", "--format", "csv")
+        self.assertEqual(code, 0)
+        self.assertIn("weekday,tasks_completed", weekday_csv)
+
+        code, bad_weekday = self._run_cli("stats", "weekdays", "--days", "0")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_weekday)
+
     def test_export_cli_workflow(self) -> None:
         self._run_cli("task", "add", "Exportable task", "--priority", "high")
         self._run_cli("habit", "add", "Daily review")
@@ -861,6 +904,25 @@ class CliTaskTests(unittest.TestCase):
         code, err_out = self._run_cli("search", "   ")
         self.assertEqual(code, 1)
         self.assertIn("Error:", err_out)
+
+    def test_standup_cli_command(self) -> None:
+        self._run_cli("task", "add", "Ship standup", "--priority", "high")
+        self._run_cli("habit", "add", "Daily review")
+
+        code, md_out = self._run_cli("standup", "--date", "2026-12-18")
+        self.assertEqual(code, 0)
+        self.assertIn("# Daily Standup (2026-12-18)", md_out)
+        self.assertIn("Ship standup", md_out)
+        self.assertIn("Daily review", md_out)
+
+        code, json_out = self._run_cli("standup", "--format", "json")
+        self.assertEqual(code, 0)
+        payload = json.loads(json_out)
+        self.assertIn("planned_tasks", payload)
+
+        code, bad_date = self._run_cli("standup", "--date", "not-a-date")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_date)
 
 
 if __name__ == "__main__":

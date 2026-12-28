@@ -12,6 +12,7 @@ from typing import Callable, Sequence
 from devpulse import __version__
 from devpulse.analytics import (
     build_dashboard_summary,
+    build_standup_report,
     compute_activity_heatmap,
     compute_daily_stats,
     compute_focus_by_tag,
@@ -21,6 +22,7 @@ from devpulse.analytics import (
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
+    compute_weekday_breakdown,
     compute_weekly_stats,
 )
 from devpulse.completion import SUPPORTED_SHELLS, generate_completion
@@ -34,9 +36,11 @@ from devpulse.export import (
     export_habit_progress,
     export_priority_breakdown,
     export_snapshot,
+    export_standup_report,
     export_stats,
     export_tag_breakdown,
     export_tag_focus,
+    export_weekday_breakdown,
     import_snapshot,
 )
 from devpulse.formatting import render_progress_bar, render_table, supports_color
@@ -121,6 +125,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="DAYS",
         help="Show open tasks due within DAYS (default: 7).",
+    )
+    list_cmd.add_argument(
+        "--untagged",
+        action="store_true",
+        help="Show only tasks without tags.",
     )
     _add_table_option(list_cmd, "Render tasks as an aligned table.")
 
@@ -235,8 +244,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Filter sessions linked to a task ID.",
     )
+    timer_list.add_argument(
+        "--search",
+        default=None,
+        help="Search focus sessions by label.",
+    )
     _add_date_range_options(timer_list, "sessions")
     _add_table_option(timer_list, "Render sessions as an aligned table.")
+
+    timer_show = timer_sub.add_parser("show", help="Show focus session details.")
+    timer_show.add_argument("session_id", type=int, help="Numeric session ID.")
 
     timer_sub.add_parser("status", help="Show the currently active focus session.")
 
@@ -524,6 +541,23 @@ def build_parser() -> argparse.ArgumentParser:
         output_help="Optional output file path (used with --format).",
     )
 
+    stats_weekdays = stats_sub.add_parser(
+        "weekdays", help="Show productivity breakdown by day of week."
+    )
+    stats_weekdays.add_argument(
+        "--days",
+        type=int,
+        default=30,
+        help="Number of days in weekday window (1-365, default: 30).",
+    )
+    _add_end_date_option(stats_weekdays)
+    _add_table_option(stats_weekdays, "Render weekday breakdown as an aligned table.")
+    _add_export_options(
+        stats_weekdays,
+        format_help="Optional structured export format (json, csv, md).",
+        output_help="Optional output file path (used with --format).",
+    )
+
     stats_export = stats_sub.add_parser("export", help="Export daily, weekly, or trend stats.")
     stats_export.add_argument(
         "--period",
@@ -630,6 +664,21 @@ def build_parser() -> argparse.ArgumentParser:
         "--json",
         action="store_true",
         help="Print summary payload as JSON.",
+    )
+
+    standup_parser = subparsers.add_parser(
+        "standup", help="Generate a daily standup digest."
+    )
+    standup_parser.add_argument(
+        "--date",
+        default=None,
+        help="Target date in YYYY-MM-DD format (default: today UTC).",
+    )
+    _add_export_options(
+        standup_parser,
+        default_format="md",
+        format_help="Output format (default: md).",
+        output_help="Optional output file path.",
     )
 
     tags_parser = subparsers.add_parser("tags", help="Show tag usage counts.")
@@ -823,6 +872,7 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
                 sort_by=args.sort,
                 overdue=args.overdue,
                 due_within=args.due_soon,
+                untagged=args.untagged,
             )
         except ValueError as exc:
             print(f"Error: {exc}")
@@ -988,6 +1038,7 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
                 limit=args.limit,
                 status=args.status,
                 task_id=args.task_id,
+                search=args.search,
                 since=args.since,
                 until=args.until,
             )
@@ -1016,6 +1067,25 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
                 f"#{session.id} [{session.status}] {session.label} "
                 f"({session.duration_minutes}m){task_note}"
             )
+        return 0
+    if args.timer_action == "show":
+        session = storage.get_session(args.session_id)
+        if session is None:
+            print(f"Focus session #{args.session_id} not found.")
+            return 1
+        print(f"# Focus Session #{session.id}: {session.label}")
+        print(f"Status: {session.status} | Duration: {session.duration_minutes}m")
+        print(f"Started: {session.started_at}")
+        if session.ended_at:
+            print(f"Ended: {session.ended_at}")
+        if session.task_id is not None:
+            linked_task = storage.get_task(session.task_id)
+            task_desc = (
+                f"#{session.task_id} ({linked_task.title})"
+                if linked_task is not None
+                else f"#{session.task_id}"
+            )
+            print(f"Task: {task_desc}")
         return 0
     if args.timer_action == "edit":
         if args.task_id is not None and args.clear_task:
@@ -1684,6 +1754,46 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
                 f"{item.habit_checkins} habits"
             ),
         )
+    if args.stats_action == "weekdays":
+        try:
+            items = compute_weekday_breakdown(
+                storage, days=args.days, end_date=args.end_date
+            )
+            exported = _maybe_export_stats_items(
+                args, items, export_weekday_breakdown, "weekday stats"
+            )
+            if exported is not None:
+                return exported
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        return _render_stats_items(
+            items,
+            use_table=args.table,
+            headers=[
+                "Weekday",
+                "Events",
+                "Tasks",
+                "Focus (m)",
+                "Notes",
+                "Snippets",
+                "Habits",
+            ],
+            row_builder=lambda item: [
+                item.weekday,
+                item.total_events,
+                item.tasks_completed,
+                item.focus_minutes,
+                item.notes_created,
+                item.snippets_created,
+                item.habit_checkins,
+            ],
+            line_builder=lambda item: (
+                f"{item.weekday}: {item.total_events} events - "
+                f"{item.focus_minutes}m focus, {item.tasks_completed} tasks, "
+                f"{item.habit_checkins} habits"
+            ),
+        )
     if args.stats_action == "export":
         try:
             if args.period == "daily":
@@ -1808,6 +1918,19 @@ def _handle_summary(args: argparse.Namespace, storage: Storage) -> int:
     return 0
 
 
+def _handle_standup(args: argparse.Namespace, storage: Storage) -> int:
+    try:
+        report = build_standup_report(storage, target_date=args.date)
+        output_path = Path(args.output) if args.output else None
+        content = export_standup_report(
+            report, fmt=args.format, output_path=output_path
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+    return _emit_export_result(content, args.format, "standup", output_path)
+
+
 def _handle_tags(args: argparse.Namespace, storage: Storage) -> int:
     if args.rename is not None and args.remove is not None:
         print("Error: Cannot use --rename and --remove together.")
@@ -1905,6 +2028,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "import": _handle_import,
         "serve": _handle_serve,
         "summary": _handle_summary,
+        "standup": _handle_standup,
         "tags": _handle_tags,
         "search": _handle_search,
     }

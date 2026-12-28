@@ -24,6 +24,7 @@ class CompletionTests(unittest.TestCase):
             "completion",
             "serve",
             "summary",
+            "standup",
             "tags",
             "search",
         ):
@@ -35,11 +36,14 @@ class CompletionTests(unittest.TestCase):
         self.assertIn("clear-done", subcommands["task"])
         self.assertIn("--priority", options["task:list"])
         self.assertIn("--due-soon", options["task:list"])
+        self.assertIn("--untagged", options["task:list"])
         self.assertIn("--search", options["note:list"])
         self.assertIn("--since", options["note:list"])
         self.assertIn("--since", options["snippet:list"])
         self.assertIn("edit", subcommands["timer"])
+        self.assertIn("show", subcommands["timer"])
         self.assertIn("clear-stopped", subcommands["timer"])
+        self.assertIn("--search", options["timer:list"])
         self.assertIn("--date", options["timer:log"])
         self.assertIn("trends", subcommands["stats"])
         self.assertIn("weekly", subcommands["stats"])
@@ -51,10 +55,12 @@ class CompletionTests(unittest.TestCase):
         self.assertIn("habits", subcommands["stats"])
         self.assertIn("tags", subcommands["stats"])
         self.assertIn("activity", subcommands["stats"])
+        self.assertIn("weekdays", subcommands["stats"])
         self.assertIn("--format", options["stats:habits"])
         self.assertIn("--format", options["stats:priorities"])
         self.assertIn("--format", options["stats:tags"])
         self.assertIn("--format", options["stats:activity"])
+        self.assertIn("--format", options["stats:weekdays"])
         self.assertIn("--since", options["timer:list"])
         self.assertIn("--since", options["habit:logs"])
         self.assertIn("--format", options["export"])
@@ -62,6 +68,8 @@ class CompletionTests(unittest.TestCase):
         self.assertIn("--host", options["serve"])
         self.assertIn("--date", options["summary"])
         self.assertIn("--json", options["summary"])
+        self.assertIn("--date", options["standup"])
+        self.assertIn("--format", options["standup"])
         self.assertIn("--entity", options["tags"])
         self.assertIn("--rename", options["tags"])
         self.assertIn("--remove", options["tags"])
