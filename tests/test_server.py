@@ -157,6 +157,23 @@ class ServerApiTests(unittest.TestCase):
         status, bad_activity = self._request_json("/api/stats/activity?days=0")
         self.assertEqual(status, 400)
 
+        status, weekdays = self._request_json("/api/stats/weekdays?days=7")
+        self.assertEqual(status, 200)
+        self.assertEqual(weekdays["window_days"], 7)
+        self.assertEqual(len(weekdays["items"]), 7)
+        self.assertEqual(sum(d["focus_minutes"] for d in weekdays["items"]), 45)
+
+        status, bad_weekdays = self._request_json("/api/stats/weekdays?days=0")
+        self.assertEqual(status, 400)
+
+        status, standup = self._request_json("/api/standup")
+        self.assertEqual(status, 200)
+        self.assertEqual(standup["focus_minutes_today"], 45)
+        self.assertIn("# Daily Standup", standup["markdown"])
+
+        status, bad_standup = self._request_json("/api/standup?date=bad-date")
+        self.assertEqual(status, 400)
+
     def test_task_crud_and_filtering_endpoints(self) -> None:
         status, created = self._request_json(
             "/api/tasks",
@@ -187,6 +204,13 @@ class ServerApiTests(unittest.TestCase):
         status, by_prio = self._request_json("/api/tasks?priority=high")
         self.assertEqual(status, 200)
         self.assertEqual([t["id"] for t in by_prio["tasks"]], [task_id])
+
+        status, untagged = self._request_json("/api/tasks?untagged=true")
+        self.assertEqual(status, 200)
+        self.assertEqual([t["title"] for t in untagged["tasks"]], ["Low priority cleanup"])
+
+        status, conflict_tag = self._request_json("/api/tasks?tag=api&untagged=true")
+        self.assertEqual(status, 400)
 
         status, bad_prio = self._request_json("/api/tasks?priority=urgent")
         self.assertEqual(status, 400)
@@ -309,6 +333,10 @@ class ServerApiTests(unittest.TestCase):
         status, filtered_timer = self._request_json("/api/timer?status=completed")
         self.assertEqual(status, 200)
         self.assertEqual(len(filtered_timer["sessions"]), 2)
+
+        status, searched_timer = self._request_json("/api/timer?search=quick")
+        self.assertEqual(status, 200)
+        self.assertEqual([s["label"] for s in searched_timer["sessions"]], ["Quick review"])
 
         status, bad_timer = self._request_json("/api/timer?status=invalid")
         self.assertEqual(status, 400)

@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 from devpulse import __version__
 from devpulse.analytics import (
     build_dashboard_summary,
+    build_standup_report,
     compute_activity_heatmap,
     compute_daily_stats,
     compute_focus_by_tag,
@@ -22,9 +23,10 @@ from devpulse.analytics import (
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
+    compute_weekday_breakdown,
     compute_weekly_stats,
 )
-from devpulse.export import export_snapshot, import_snapshot
+from devpulse.export import export_snapshot, export_standup_report, import_snapshot
 from devpulse.storage import HabitStreak, Storage
 
 EXPORT_CONTENT_TYPES: dict[str, str] = {
@@ -343,6 +345,17 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             )
             return True
 
+        if path == "/api/stats/weekdays":
+            days = self._parse_int_param(query, "days", 30)
+            items = compute_weekday_breakdown(
+                self.storage, days=days, end_date=end_or_date
+            )
+            self._send_json(
+                HTTPStatus.OK,
+                {"window_days": days, "items": [item.to_dict() for item in items]},
+            )
+            return True
+
         focus_routes = {
             "/api/stats/focus-by-task": compute_focus_by_task,
             "/api/stats/focus-by-tag": compute_focus_by_tag,
@@ -538,6 +551,18 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if path == "/api/standup":
+                target_date = self._first_param(query, "date")
+                report = build_standup_report(self.storage, target_date=target_date)
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        **report.to_dict(),
+                        "markdown": export_standup_report(report, fmt="md"),
+                    },
+                )
+                return
+
             if self._handle_stats_get(path, query):
                 return
 
@@ -555,6 +580,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     overdue=self._parse_bool_param(query, "overdue", False),
                     as_of=self._first_param(query, "as_of"),
                     due_within=due_within,
+                    untagged=self._parse_bool_param(query, "untagged", False),
                 )
                 self._send_json(
                     HTTPStatus.OK,
@@ -573,6 +599,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     limit=limit,
                     status=status_filter,
                     task_id=task_id_filter,
+                    search=self._first_param(query, "search"),
                     since=self._first_param(query, "since"),
                     until=self._first_param(query, "until"),
                 )
