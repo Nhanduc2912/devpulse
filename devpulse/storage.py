@@ -435,8 +435,9 @@ class Storage:
         as_of: str | None = None,
         priority: str | None = None,
         due_within: int | None = None,
+        untagged: bool = False,
     ) -> list[Task]:
-        """Return tasks filtered by status/priority/tag/search/overdue/due_within and sorted."""
+        """Return tasks filtered by status/priority/tag/untagged/search/overdue/due_within and sorted."""
         order_clauses = {
             "newest": "ORDER BY id DESC",
             "priority": (
@@ -450,6 +451,8 @@ class Storage:
         }
         if sort_by not in order_clauses:
             raise ValueError(f"Invalid sort order: {sort_by}")
+        if untagged and tag is not None and tag.strip():
+            raise ValueError("Cannot combine tag and untagged filters.")
         if overdue and due_within is not None:
             raise ValueError("Cannot combine overdue and due_within filters.")
         if due_within is not None and (
@@ -462,6 +465,8 @@ class Storage:
             exact_filters.append(("status = ?", status))
         if priority is not None:
             exact_filters.append(("priority = ?", self._validate_priority(priority)))
+        if untagged:
+            exact_filters.append(("tags = ?", ""))
         if overdue or due_within is not None:
             ref_date = self.resolve_date(as_of, field_name="date")
             ref_day = ref_date.isoformat()
@@ -701,6 +706,7 @@ class Storage:
         *,
         status: str | None = None,
         task_id: int | None = None,
+        search: str | None = None,
         since: str | None = None,
         until: str | None = None,
     ) -> list[FocusSession]:
@@ -723,6 +729,8 @@ class Storage:
             "SELECT id, label, task_id, duration_minutes, started_at, ended_at, status FROM focus_sessions",
             "ORDER BY id DESC LIMIT ?",
             exact_filters=exact_filters,
+            search=search,
+            search_columns=("label",),
         )
         return self._fetch_all(query, (*params, limit), self._row_to_session)
 

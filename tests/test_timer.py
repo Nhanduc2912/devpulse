@@ -70,6 +70,9 @@ class StorageTimerTests(unittest.TestCase):
         linked = self.storage.list_sessions(task_id=task.id)
         self.assertEqual([s.id for s in linked], [s1.id])
 
+        searched = self.storage.list_sessions(search="REVIEW")
+        self.assertEqual([s.id for s in searched], [s1.id])
+
         with self.assertRaises(ValueError):
             self.storage.list_sessions(status="unknown")
 

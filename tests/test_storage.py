@@ -357,6 +357,18 @@ class StorageTaskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.remove_tag("a,b")
 
+    def test_list_untagged_tasks_and_validation(self) -> None:
+        self.storage.add_task("Tagged task", tags="api")
+        plain = self.storage.add_task("Plain task")
+        cleared = self.storage.add_task("Cleared task", tags="temp")
+        self.storage.update_task(cleared.id, tags="")
+
+        untagged = self.storage.list_tasks(untagged=True)
+        self.assertEqual([t.id for t in untagged], [cleared.id, plain.id])
+
+        with self.assertRaises(ValueError):
+            self.storage.list_tasks(tag="api", untagged=True)
+
 
 if __name__ == "__main__":
     unittest.main()
