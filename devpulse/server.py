@@ -209,6 +209,15 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         return val
 
     @staticmethod
+    def _optional_str(data: dict[str, Any], key: str) -> str | None:
+        val = data.get(key)
+        if val is None:
+            return None
+        if not isinstance(val, str):
+            raise ValueError(f"Field '{key}' must be a string.")
+        return val
+
+    @staticmethod
     def _validate_tags(val: Any) -> Any:
         if val is None or isinstance(val, str):
             return val
@@ -334,20 +343,13 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, overview.to_dict())
             return True
 
-        if path == "/api/stats/activity":
+        windowed_routes = {
+            "/api/stats/activity": compute_activity_heatmap,
+            "/api/stats/weekdays": compute_weekday_breakdown,
+        }
+        if path in windowed_routes:
             days = self._parse_int_param(query, "days", 30)
-            items = compute_activity_heatmap(
-                self.storage, days=days, end_date=end_or_date
-            )
-            self._send_json(
-                HTTPStatus.OK,
-                {"window_days": days, "items": [item.to_dict() for item in items]},
-            )
-            return True
-
-        if path == "/api/stats/weekdays":
-            days = self._parse_int_param(query, "days", 30)
-            items = compute_weekday_breakdown(
+            items = windowed_routes[path](
                 self.storage, days=days, end_date=end_or_date
             )
             self._send_json(
@@ -516,14 +518,11 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 task_id=task_id,
             )
         else:
-            on_date = data.get("date")
-            if on_date is not None and not isinstance(on_date, str):
-                raise ValueError("Field 'date' must be a string.")
             session = self.storage.log_session(
                 label,
                 duration_minutes=resolved_minutes,
                 task_id=task_id,
-                on_date=on_date,
+                on_date=self._optional_str(data, "date"),
             )
         self._send_json(HTTPStatus.CREATED, {"session": asdict(session)})
 
@@ -787,9 +786,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             if habit_match is not None and habit_match[1] in {"check", "uncheck"}:
                 habit_id, action = habit_match
                 data = self._read_json_body()
-                on_date = data.get("date")
-                if on_date is not None and not isinstance(on_date, str):
-                    raise ValueError("Field 'date' must be a string.")
+                on_date = self._optional_str(data, "date")
                 if self.storage.get_habit(habit_id) is None:
                     self._send_error_json(
                         HTTPStatus.NOT_FOUND, f"Habit #{habit_id} not found."
