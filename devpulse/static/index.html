@@ -29,6 +29,7 @@
       </nav>
       <div class="header-actions">
         <span id="server-status" class="status-pill" role="status" aria-live="polite">Connecting…</span>
+        <button id="standup-btn" type="button" class="btn btn-secondary">Standup</button>
         <button id="refresh-all-btn" type="button" class="btn btn-secondary">Refresh</button>
       </div>
     </div>
@@ -267,6 +268,8 @@
           <div class="card-header">
             <h3>Recent Sessions</h3>
             <div class="toolbar-controls">
+              <label for="session-search" class="inline-label">Search</label>
+              <input id="session-search" name="session_search" type="search" placeholder="Filter sessions">
               <label for="session-status-filter" class="inline-label">Status</label>
               <select id="session-status-filter" name="session_status">
                 <option value="">All</option>
@@ -413,6 +416,10 @@
               <button type="submit" class="btn btn-secondary btn-sm">Rename Tag</button>
             </div>
           </form>
+        </div>
+        <div class="vault-col">
+          <h3>Weekday Activity (30d)</h3>
+          <ul id="weekday-breakdown-list" class="compact-list"></ul>
         </div>
       </div>
     </section>
@@ -582,6 +589,26 @@
         </div>
       </form>
       <ul id="habit-logs-list" class="compact-list"></ul>
+    </div>
+  </dialog>
+
+  <dialog id="standup-dialog" class="modal-dialog modal-wide" closedby="any" aria-labelledby="standup-dialog-title">
+    <div class="stack-form">
+      <div class="card-header">
+        <h2 id="standup-dialog-title">Daily Standup Digest</h2>
+        <button id="standup-close-btn" type="button" class="btn btn-secondary btn-sm">Close</button>
+      </div>
+      <form id="standup-date-form" class="form-row">
+        <div class="field field-grow">
+          <label for="standup-date-input">Date</label>
+          <input id="standup-date-input" name="date" type="date" required autofocus>
+        </div>
+        <div class="field field-action button-row">
+          <button type="submit" class="btn btn-secondary btn-sm">Load</button>
+          <button id="standup-copy-btn" type="button" class="btn btn-primary btn-sm">Copy Markdown</button>
+        </div>
+      </form>
+      <pre id="standup-markdown-preview" class="code-preview standup-preview"></pre>
     </div>
   </dialog>
 

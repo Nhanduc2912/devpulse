@@ -667,6 +667,16 @@ textarea:user-invalid {
   color: var(--text);
 }
 
+.modal-wide {
+  inline-size: min(92vw, 640px);
+}
+
+.standup-preview {
+  margin: 0;
+  max-block-size: 52vh;
+  overflow-y: auto;
+}
+
 .modal-dialog[open] {
   display: block;
 }

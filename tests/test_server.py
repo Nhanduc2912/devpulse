@@ -694,6 +694,10 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn('id="activity-heatmap-grid"', html)
             self.assertIn('id="clear-stopped-sessions-btn"', html)
             self.assertIn('id="timer-log-date"', html)
+            self.assertIn('id="standup-btn"', html)
+            self.assertIn('id="standup-dialog"', html)
+            self.assertIn('id="session-search"', html)
+            self.assertIn('id="weekday-breakdown-list"', html)
 
         with urlopen(f"{self.base_url}/static/styles.css", timeout=5) as resp:
             self.assertEqual(resp.status, 200)
@@ -747,6 +751,10 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn("/api/stats/activity", js)
             self.assertIn("/api/timer/clear-stopped", js)
             self.assertIn("/api/tags/remove", js)
+            self.assertIn("/api/standup", js)
+            self.assertIn("/api/stats/weekdays", js)
+            self.assertIn("session-search", js)
+            self.assertIn("__untagged__", js)
 
     def test_export_endpoint_formats(self) -> None:
         self.storage.add_task("Export via HTTP")

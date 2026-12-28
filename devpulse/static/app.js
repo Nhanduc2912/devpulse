@@ -59,18 +59,34 @@ function createDeleteButton({ url, ariaLabel, feedback, label = "Delete" }) {
   });
 }
 
-function populateSelectOptions(select, defaultLabel, items, getValue, getLabel) {
+function populateSelectOptions(
+  select,
+  defaultLabel,
+  items,
+  getValue,
+  getLabel,
+  extraOptions = []
+) {
   if (!select) return;
   const previous = select.value;
   const options = [el("option", "", defaultLabel)];
   options[0].value = "";
+  extraOptions.forEach(({ value, label }) => {
+    const opt = el("option", "", label);
+    opt.value = value;
+    options.push(opt);
+  });
   items.forEach((item) => {
     const opt = el("option", "", getLabel(item));
     opt.value = String(getValue(item));
     options.push(opt);
   });
   select.replaceChildren(...options);
-  if (previous && items.some((item) => String(getValue(item)) === previous)) {
+  const validExtras = extraOptions.some((opt) => opt.value === previous);
+  if (
+    previous &&
+    (validExtras || items.some((item) => String(getValue(item)) === previous))
+  ) {
     select.value = previous;
   }
 }
@@ -644,7 +660,11 @@ async function loadTasks() {
     params.set("status", status);
   }
   if (priority) params.set("priority", priority);
-  if (tag) params.set("tag", tag);
+  if (tag === "__untagged__") {
+    params.set("untagged", "true");
+  } else if (tag) {
+    params.set("tag", tag);
+  }
   if (search) params.set("search", search);
   if (sort) params.set("sort", sort);
   const query = params.toString();
@@ -673,7 +693,9 @@ function renderFocusOverview(overview) {
 async function loadTimer() {
   const params = new URLSearchParams({ limit: "6" });
   const status = $("session-status-filter") ? $("session-status-filter").value : "";
+  const search = $("session-search") ? $("session-search").value.trim() : "";
   if (status) params.set("status", status);
+  if (search) params.set("search", search);
   const timerData = await apiRequest(`/api/timer?${params.toString()}`);
   renderTimer(timerData);
 }
@@ -700,15 +722,21 @@ async function loadVault() {
 }
 
 function populateTagFilters(tags) {
-  [$("task-tag-filter"), $("vault-tag-filter")].forEach((select) => {
-    populateSelectOptions(
-      select,
-      "All tags",
-      tags,
-      (entry) => entry.tag,
-      (entry) => `${entry.tag} (${entry.count})`
-    );
-  });
+  populateSelectOptions(
+    $("task-tag-filter"),
+    "All tags",
+    tags,
+    (entry) => entry.tag,
+    (entry) => `${entry.tag} (${entry.count})`,
+    [{ value: "__untagged__", label: "Untagged" }]
+  );
+  populateSelectOptions(
+    $("vault-tag-filter"),
+    "All tags",
+    tags,
+    (entry) => entry.tag,
+    (entry) => `${entry.tag} (${entry.count})`
+  );
 }
 
 function populateSnippetLanguages(languages) {
@@ -721,7 +749,7 @@ function populateSnippetLanguages(languages) {
   );
 }
 
-function renderInsights(priorities, tagFocus, tagActivity = []) {
+function renderInsights(priorities, tagFocus, tagActivity = [], weekdays = []) {
   const prioList = $("priority-breakdown-list");
   if (prioList) {
     const rows = priorities.map((item) => {
@@ -810,6 +838,35 @@ function renderInsights(priorities, tagFocus, tagActivity = []) {
       activityList.replaceChildren(...rows);
     }
   }
+
+  const weekdayList = $("weekday-breakdown-list");
+  if (weekdayList) {
+    if (weekdays.length === 0) {
+      renderEmptyState(weekdayList, "No weekday activity yet.");
+    } else {
+      const peakEvents = Math.max(1, ...weekdays.map((item) => Number(item.total_events || 0)));
+      const rows = weekdays.map((item) => {
+        const li = el("li", "item-row");
+        const main = el("div", "item-main");
+        const bar = el("progress", "habit-progress");
+        bar.max = peakEvents;
+        bar.value = item.total_events;
+        bar.setAttribute("aria-label", `${item.weekday} activity ${item.total_events} events`);
+        main.append(
+          el("p", "item-title", `${item.weekday}: ${item.total_events} events`),
+          el(
+            "p",
+            "item-meta",
+            `${item.focus_minutes}m focus · ${item.tasks_completed} tasks · ${item.habit_checkins} habits`
+          ),
+          bar
+        );
+        li.appendChild(main);
+        return li;
+      });
+      weekdayList.replaceChildren(...rows);
+    }
+  }
 }
 
 function renderWorkspaceSearchResults(data) {
@@ -852,9 +909,11 @@ function renderWorkspaceSearchResults(data) {
 async function refreshWorkspace() {
   const pill = $("server-status");
   const sessionStatus = $("session-status-filter") ? $("session-status-filter").value : "";
-  const timerUrl = sessionStatus
-    ? `/api/timer?limit=6&status=${encodeURIComponent(sessionStatus)}`
-    : "/api/timer?limit=6";
+  const sessionSearch = $("session-search") ? $("session-search").value.trim() : "";
+  const timerParams = new URLSearchParams({ limit: "6" });
+  if (sessionStatus) timerParams.set("status", sessionStatus);
+  if (sessionSearch) timerParams.set("search", sessionSearch);
+  const timerUrl = `/api/timer?${timerParams.toString()}`;
   try {
     const [
       health,
@@ -869,6 +928,7 @@ async function refreshWorkspace() {
       tagFocusData,
       tagActivityData,
       activityHeatmapData,
+      weekdaysData,
     ] = await Promise.all([
       apiRequest("/api/health"),
       apiRequest("/api/summary"),
@@ -882,6 +942,7 @@ async function refreshWorkspace() {
       apiRequest("/api/stats/focus-by-tag?days=30"),
       apiRequest("/api/stats/tags?days=30"),
       apiRequest("/api/stats/activity?days=30"),
+      apiRequest("/api/stats/weekdays?days=30"),
     ]);
     populateSnippetLanguages(langsData.languages || []);
     populateTagFilters(tagsData.tags || []);
@@ -895,7 +956,8 @@ async function refreshWorkspace() {
     renderInsights(
       prioData.items || [],
       tagFocusData.items || [],
-      tagActivityData.items || []
+      tagActivityData.items || [],
+      weekdaysData.items || []
     );
     pill.textContent = `Connected v${health.version}`;
     pill.className = "status-pill ok";
@@ -1048,9 +1110,87 @@ function wireEditDialog({ dialogId, formId, cancelId, idInputId, buildUrl, build
   });
 }
 
+async function loadStandup(targetDate = "") {
+  const query = targetDate ? `?date=${encodeURIComponent(targetDate)}` : "";
+  const data = await apiRequest(`/api/standup${query}`);
+  const preview = $("standup-markdown-preview");
+  if (preview) {
+    preview.textContent = data.markdown || "";
+  }
+  const dateInput = $("standup-date-input");
+  if (dateInput && data.date) {
+    dateInput.value = data.date;
+  }
+}
+
+async function openStandupDialog() {
+  const dialog = $("standup-dialog");
+  if (!dialog) return;
+  const dateInput = $("standup-date-input");
+  const targetDate = (dateInput && dateInput.value) || "";
+  await loadStandup(targetDate);
+  showDialogModal(dialog);
+}
+
+function wireDialogLightDismissFallback() {
+  if ("closedBy" in HTMLDialogElement.prototype) return;
+  const outside = (event, dialog) => {
+    const r = dialog.getBoundingClientRect();
+    return (
+      event.clientX < r.left ||
+      event.clientX > r.right ||
+      event.clientY < r.top ||
+      event.clientY > r.bottom
+    );
+  };
+  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+    let pressedOutside = false;
+    dialog.addEventListener("pointerdown", (event) => {
+      pressedOutside = outside(event, dialog);
+    });
+    dialog.addEventListener("pointerup", (event) => {
+      if (pressedOutside && outside(event, dialog)) {
+        dialog.close();
+      }
+    });
+  }
+}
+
 function wireEvents() {
+  wireDialogLightDismissFallback();
   $("refresh-all-btn").addEventListener("click", () => {
     refreshWorkspace().then(() => setFeedback("Dashboard refreshed."));
+  });
+
+  $("standup-btn").addEventListener("click", () => {
+    openStandupDialog().catch((err) => setFeedback(err.message, true));
+  });
+
+  $("standup-close-btn").addEventListener("click", () => {
+    closeDialogModal($("standup-dialog"));
+  });
+
+  $("standup-date-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    try {
+      await loadStandup($("standup-date-input").value);
+      setFeedback("Standup digest updated.");
+    } catch (err) {
+      setFeedback(err.message, true);
+    }
+  });
+
+  $("standup-copy-btn").addEventListener("click", async () => {
+    const text = $("standup-markdown-preview").textContent || "";
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) {
+        throw new Error("Clipboard API unavailable.");
+      }
+      await navigator.clipboard.writeText(text);
+      setFeedback("Copied standup Markdown.");
+    } catch (err) {
+      setFeedback(err.message || "Unable to copy standup.", true);
+    }
   });
 
   $("workspace-search-form").addEventListener("submit", async (event) => {
@@ -1170,6 +1310,9 @@ function wireEvents() {
   });
 
   $("session-status-filter").addEventListener("change", () => {
+    loadTimer().catch((e) => setFeedback(e.message, true));
+  });
+  $("session-search").addEventListener("input", () => {
     loadTimer().catch((e) => setFeedback(e.message, true));
   });
 
