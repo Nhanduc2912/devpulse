@@ -98,6 +98,18 @@ function setFeedback(message, isError = false) {
   box.style.color = isError ? "var(--danger)" : "var(--brand)";
 }
 
+async function copyTextToClipboard(text, successMessage, errorFallback) {
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) {
+      throw new Error("Clipboard API unavailable.");
+    }
+    await navigator.clipboard.writeText(text);
+    setFeedback(successMessage);
+  } catch (err) {
+    setFeedback((err && err.message) || errorFallback, true);
+  }
+}
+
 async function apiRequest(url, options = {}) {
   const init = {
     method: options.method || "GET",
@@ -613,17 +625,12 @@ function renderSnippets(snippets) {
       "Copy",
       "btn btn-secondary btn-sm",
       `Copy snippet ${snippet.title}`,
-      async () => {
-        try {
-          if (!navigator.clipboard || !navigator.clipboard.writeText) {
-            throw new Error("Clipboard API unavailable.");
-          }
-          await navigator.clipboard.writeText(snippet.code);
-          setFeedback(`Copied snippet "${snippet.title}".`);
-        } catch (err) {
-          setFeedback(err.message || "Unable to copy snippet.", true);
-        }
-      }
+      () =>
+        copyTextToClipboard(
+          snippet.code,
+          `Copied snippet "${snippet.title}".`,
+          "Unable to copy snippet."
+        )
     );
 
     const delBtn = createDeleteButton({
@@ -749,124 +756,135 @@ function populateSnippetLanguages(languages) {
   );
 }
 
-function renderInsights(priorities, tagFocus, tagActivity = [], weekdays = []) {
+function renderPriorityInsights(priorities) {
   const prioList = $("priority-breakdown-list");
-  if (prioList) {
-    const rows = priorities.map((item) => {
-      const li = el("li", "item-row");
-      const main = el("div", "item-main");
-      const pill = el("span", `priority-pill priority-${item.priority}`, item.priority);
-      const title = el("p", "item-title");
-      title.append(pill, document.createTextNode(`${item.open} open · ${item.done} done`));
-      main.append(
-        title,
-        el("p", "item-meta", `${item.overdue} overdue · ${item.total} total`)
-      );
-      li.appendChild(main);
-      return li;
-    });
-    prioList.replaceChildren(...rows);
-  }
+  if (!prioList) return;
+  const rows = priorities.map((item) => {
+    const li = el("li", "item-row");
+    const main = el("div", "item-main");
+    const pill = el("span", `priority-pill priority-${item.priority}`, item.priority);
+    const title = el("p", "item-title");
+    title.append(pill, document.createTextNode(`${item.open} open · ${item.done} done`));
+    main.append(
+      title,
+      el("p", "item-meta", `${item.overdue} overdue · ${item.total} total`)
+    );
+    li.appendChild(main);
+    return li;
+  });
+  prioList.replaceChildren(...rows);
+}
 
+function renderTagFocusInsights(tagFocus) {
   const tagList = $("tag-focus-list");
-  if (tagList) {
-    if (tagFocus.length === 0) {
-      renderEmptyState(tagList, "No completed focus sessions in the last 30 days.");
-    } else {
-      const rows = tagFocus.slice(0, 6).map((item) => {
-        const li = el("li", "item-row");
-        const main = el("div", "item-main");
-        main.append(
-          el("p", "item-title", item.tag),
-          el("p", "item-meta", `${item.minutes}m across ${item.sessions} sessions`)
-        );
-        li.appendChild(main);
-        return li;
-      });
-      tagList.replaceChildren(...rows);
-    }
+  if (!tagList) return;
+  if (tagFocus.length === 0) {
+    renderEmptyState(tagList, "No completed focus sessions in the last 30 days.");
+    return;
   }
+  const rows = tagFocus.slice(0, 6).map((item) => {
+    const li = el("li", "item-row");
+    const main = el("div", "item-main");
+    main.append(
+      el("p", "item-title", item.tag),
+      el("p", "item-meta", `${item.minutes}m across ${item.sessions} sessions`)
+    );
+    li.appendChild(main);
+    return li;
+  });
+  tagList.replaceChildren(...rows);
+}
 
+function renderTagActivityInsights(tagActivity) {
   const activityList = $("tag-activity-list");
-  if (activityList) {
-    if (tagActivity.length === 0) {
-      renderEmptyState(activityList, "No tagged items yet.");
-    } else {
-      const rows = tagActivity.slice(0, 6).map((item) => {
-        const li = el("li", "item-row");
-        const main = el("div", "item-main");
-        main.append(
-          el("p", "item-title", `${item.tag} (${item.total_items} items)`),
-          el(
-            "p",
-            "item-meta",
-            `${item.tasks_open} open · ${item.tasks_done} done · ${item.notes} notes · ${item.snippets} snippets · ${item.focus_minutes}m`
-          )
-        );
-        const filterBtn = el("button", "btn btn-secondary btn-sm", "Filter");
-        filterBtn.type = "button";
-        filterBtn.setAttribute("aria-label", `Filter workspace by tag ${item.tag}`);
-        filterBtn.addEventListener("click", () => {
-          if ($("task-tag-filter")) $("task-tag-filter").value = item.tag;
-          if ($("vault-tag-filter")) $("vault-tag-filter").value = item.tag;
-          Promise.all([loadTasks(), loadVault()])
-            .then(() => setFeedback(`Filtered tasks and vault by tag "${item.tag}".`))
-            .catch((err) => setFeedback(err.message, true));
-        });
-        const removeBtn = el("button", "btn btn-danger btn-sm", "Remove");
-        removeBtn.type = "button";
-        removeBtn.setAttribute("aria-label", `Remove tag ${item.tag}`);
-        removeBtn.addEventListener("click", async () => {
-          try {
-            const res = await apiRequest("/api/tags/remove", {
-              method: "POST",
-              body: { tag: item.tag },
-            });
-            setFeedback(
-              `Removed tag "${res.tag}" from ${res.updated.total} items.`
-            );
-            await refreshWorkspace();
-          } catch (err) {
-            setFeedback(err.message, true);
-          }
-        });
-        const tagActions = el("div", "button-row");
-        tagActions.append(filterBtn, removeBtn);
-        li.append(main, tagActions);
-        return li;
-      });
-      activityList.replaceChildren(...rows);
-    }
+  if (!activityList) return;
+  if (tagActivity.length === 0) {
+    renderEmptyState(activityList, "No tagged items yet.");
+    return;
   }
+  const rows = tagActivity.slice(0, 6).map((item) => {
+    const li = el("li", "item-row");
+    const main = el("div", "item-main");
+    main.append(
+      el("p", "item-title", `${item.tag} (${item.total_items} items)`),
+      el(
+        "p",
+        "item-meta",
+        `${item.tasks_open} open · ${item.tasks_done} done · ${item.notes} notes · ${item.snippets} snippets · ${item.focus_minutes}m`
+      )
+    );
+    const filterBtn = createActionButton(
+      "Filter",
+      "btn btn-secondary btn-sm",
+      `Filter workspace by tag ${item.tag}`,
+      () => {
+        if ($("task-tag-filter")) $("task-tag-filter").value = item.tag;
+        if ($("vault-tag-filter")) $("vault-tag-filter").value = item.tag;
+        Promise.all([loadTasks(), loadVault()])
+          .then(() => setFeedback(`Filtered tasks and vault by tag "${item.tag}".`))
+          .catch((err) => setFeedback(err.message, true));
+      }
+    );
+    const removeBtn = createActionButton(
+      "Remove",
+      "btn btn-danger btn-sm",
+      `Remove tag ${item.tag}`,
+      async () => {
+        try {
+          const res = await apiRequest("/api/tags/remove", {
+            method: "POST",
+            body: { tag: item.tag },
+          });
+          setFeedback(`Removed tag "${res.tag}" from ${res.updated.total} items.`);
+          await refreshWorkspace();
+        } catch (err) {
+          setFeedback(err.message, true);
+        }
+      }
+    );
+    const tagActions = el("div", "button-row");
+    tagActions.append(filterBtn, removeBtn);
+    li.append(main, tagActions);
+    return li;
+  });
+  activityList.replaceChildren(...rows);
+}
 
+function renderWeekdayInsights(weekdays) {
   const weekdayList = $("weekday-breakdown-list");
-  if (weekdayList) {
-    if (weekdays.length === 0) {
-      renderEmptyState(weekdayList, "No weekday activity yet.");
-    } else {
-      const peakEvents = Math.max(1, ...weekdays.map((item) => Number(item.total_events || 0)));
-      const rows = weekdays.map((item) => {
-        const li = el("li", "item-row");
-        const main = el("div", "item-main");
-        const bar = el("progress", "habit-progress");
-        bar.max = peakEvents;
-        bar.value = item.total_events;
-        bar.setAttribute("aria-label", `${item.weekday} activity ${item.total_events} events`);
-        main.append(
-          el("p", "item-title", `${item.weekday}: ${item.total_events} events`),
-          el(
-            "p",
-            "item-meta",
-            `${item.focus_minutes}m focus · ${item.tasks_completed} tasks · ${item.habit_checkins} habits`
-          ),
-          bar
-        );
-        li.appendChild(main);
-        return li;
-      });
-      weekdayList.replaceChildren(...rows);
-    }
+  if (!weekdayList) return;
+  if (weekdays.length === 0) {
+    renderEmptyState(weekdayList, "No weekday activity yet.");
+    return;
   }
+  const peakEvents = Math.max(1, ...weekdays.map((item) => Number(item.total_events || 0)));
+  const rows = weekdays.map((item) => {
+    const li = el("li", "item-row");
+    const main = el("div", "item-main");
+    const bar = el("progress", "habit-progress");
+    bar.max = peakEvents;
+    bar.value = item.total_events;
+    bar.setAttribute("aria-label", `${item.weekday} activity ${item.total_events} events`);
+    main.append(
+      el("p", "item-title", `${item.weekday}: ${item.total_events} events`),
+      el(
+        "p",
+        "item-meta",
+        `${item.focus_minutes}m focus · ${item.tasks_completed} tasks · ${item.habit_checkins} habits`
+      ),
+      bar
+    );
+    li.appendChild(main);
+    return li;
+  });
+  weekdayList.replaceChildren(...rows);
+}
+
+function renderInsights(priorities, tagFocus, tagActivity = [], weekdays = []) {
+  renderPriorityInsights(priorities);
+  renderTagFocusInsights(tagFocus);
+  renderTagActivityInsights(tagActivity);
+  renderWeekdayInsights(weekdays);
 }
 
 function renderWorkspaceSearchResults(data) {
@@ -1180,17 +1198,13 @@ function wireEvents() {
     }
   });
 
-  $("standup-copy-btn").addEventListener("click", async () => {
+  $("standup-copy-btn").addEventListener("click", () => {
     const text = $("standup-markdown-preview").textContent || "";
-    try {
-      if (!navigator.clipboard || !navigator.clipboard.writeText) {
-        throw new Error("Clipboard API unavailable.");
-      }
-      await navigator.clipboard.writeText(text);
-      setFeedback("Copied standup Markdown.");
-    } catch (err) {
-      setFeedback(err.message || "Unable to copy standup.", true);
-    }
+    copyTextToClipboard(
+      text,
+      "Copied standup Markdown.",
+      "Unable to copy standup."
+    );
   });
 
   $("workspace-search-form").addEventListener("submit", async (event) => {
