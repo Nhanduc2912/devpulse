@@ -16,10 +16,12 @@ from devpulse.analytics import (
     FocusOverview,
     HabitProgress,
     PriorityBreakdown,
+    StandupReport,
     TagActivitySummary,
     TagFocusSummary,
     TaskFocusSummary,
     TrendStats,
+    WeekdayStats,
     WeeklyStats,
 )
 from devpulse.storage import Storage
@@ -581,6 +583,123 @@ def export_activity_heatmap(
                 f"- {item.date}: {item.total_events} events (level {item.level}/4, "
                 f"{item.focus_minutes}m focus, {item.tasks_completed} tasks)"
             )
+        content = "\n".join(lines) + "\n"
+
+    return _write_if_requested(content, output_path)
+
+
+def export_weekday_breakdown(
+    items: Sequence[WeekdayStats],
+    fmt: str = "json",
+    output_path: Path | None = None,
+) -> str:
+    """Export weekday productivity breakdown in json, csv, or md format."""
+    _validate_format(fmt)
+    if fmt == "json":
+        content = _items_to_json(items)
+    elif fmt == "csv":
+        content = _rows_to_csv(
+            [
+                "weekday",
+                "tasks_completed",
+                "focus_sessions",
+                "focus_minutes",
+                "notes_created",
+                "snippets_created",
+                "habit_checkins",
+                "total_events",
+            ],
+            [
+                [
+                    item.weekday,
+                    item.tasks_completed,
+                    item.focus_sessions,
+                    item.focus_minutes,
+                    item.notes_created,
+                    item.snippets_created,
+                    item.habit_checkins,
+                    item.total_events,
+                ]
+                for item in items
+            ],
+        )
+    else:
+        lines = ["# Weekday Productivity Breakdown", ""]
+        if not items:
+            lines.append("- _None_")
+        for item in items:
+            lines.append(
+                f"- {item.weekday}: {item.total_events} events "
+                f"({item.focus_minutes}m focus, {item.tasks_completed} tasks, "
+                f"{item.habit_checkins} habits)"
+            )
+        content = "\n".join(lines) + "\n"
+
+    return _write_if_requested(content, output_path)
+
+
+def _append_standup_task_lines(
+    lines: list[str], tasks: Sequence[dict[str, Any]]
+) -> None:
+    if not tasks:
+        lines.append("- _None_")
+        return
+    for item in tasks:
+        due = f" (due {item['due_date']})" if item.get("due_date") else ""
+        lines.append(f"- #{item['id']} [{item['priority']}] {item['title']}{due}")
+
+
+def export_standup_report(
+    report: StandupReport,
+    fmt: str = "md",
+    output_path: Path | None = None,
+) -> str:
+    """Export daily standup report in json, csv, or md format."""
+    _validate_format(fmt)
+    if fmt == "json":
+        content = json.dumps(report.to_dict(), indent=2) + "\n"
+    elif fmt == "csv":
+        rows: list[list[object]] = []
+        for section, items in (
+            ("completed_yesterday", report.completed_yesterday),
+            ("completed_today", report.completed_today),
+            ("overdue", report.overdue_tasks),
+            ("planned", report.planned_tasks),
+        ):
+            for item in items:
+                rows.append(
+                    [section, item["title"], item["priority"], item.get("due_date") or ""]
+                )
+        for habit_name in report.pending_habits:
+            rows.append(["pending_habit", habit_name, "", ""])
+        content = _rows_to_csv(["section", "item", "priority", "due_date"], rows)
+    else:
+        lines = [
+            f"# Daily Standup ({report.date})",
+            "",
+            f"## Yesterday ({report.previous_date})",
+        ]
+        _append_standup_task_lines(lines, report.completed_yesterday)
+        lines.extend(
+            [
+                "",
+                "## Today",
+                f"- Focus: {report.focus_minutes_today}m ({report.focus_sessions_today} sessions) "
+                f"| Active streak: {report.active_day_streak}d",
+                "",
+                "### Completed Today",
+            ]
+        )
+        _append_standup_task_lines(lines, report.completed_today)
+        lines.extend(["", "### Planned"])
+        _append_standup_task_lines(lines, report.planned_tasks)
+        lines.extend(["", "## Overdue / Attention"])
+        _append_standup_task_lines(lines, report.overdue_tasks)
+        lines.extend(["", "## Pending Habits"])
+        if report.pending_habits:
+            lines.extend(f"- {name}" for name in report.pending_habits)
+        else:
+            lines.append("- _All checked in_")
         content = "\n".join(lines) + "\n"
 
     return _write_if_requested(content, output_path)

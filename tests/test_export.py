@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 from devpulse.analytics import (
+    build_standup_report,
     compute_activity_heatmap,
     compute_daily_stats,
     compute_focus_by_tag,
@@ -19,6 +20,7 @@ from devpulse.analytics import (
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
+    compute_weekday_breakdown,
     compute_weekly_stats,
 )
 from devpulse.export import (
@@ -28,9 +30,11 @@ from devpulse.export import (
     export_habit_progress,
     export_priority_breakdown,
     export_snapshot,
+    export_standup_report,
     export_stats,
     export_tag_breakdown,
     export_tag_focus,
+    export_weekday_breakdown,
     import_snapshot,
 )
 from devpulse.storage import Storage
@@ -280,6 +284,39 @@ class ExportTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             export_activity_heatmap(items, fmt="toml")
+
+    def test_export_weekday_breakdown_and_standup_formats(self) -> None:
+        weekdays = compute_weekday_breakdown(
+            self.storage, days=7, end_date="2026-12-18"
+        )
+        w_json = json.loads(export_weekday_breakdown(weekdays, fmt="json"))
+        self.assertEqual(len(w_json["items"]), 7)
+
+        w_csv = list(csv.reader(io.StringIO(export_weekday_breakdown(weekdays, fmt="csv"))))
+        self.assertEqual(w_csv[0][0], "weekday")
+        self.assertEqual(w_csv[0][-1], "total_events")
+        self.assertEqual(len(w_csv), 8)
+
+        w_md = export_weekday_breakdown(weekdays, fmt="md")
+        self.assertIn("# Weekday Productivity Breakdown", w_md)
+        self.assertIn("- Friday:", w_md)
+
+        report = build_standup_report(self.storage, target_date="2026-12-18")
+        s_json = json.loads(export_standup_report(report, fmt="json"))
+        self.assertEqual(s_json["date"], "2026-12-18")
+
+        s_csv = list(csv.reader(io.StringIO(export_standup_report(report, fmt="csv"))))
+        self.assertEqual(s_csv[0], ["section", "item", "priority", "due_date"])
+        self.assertTrue(any(row[0] == "planned" for row in s_csv[1:]))
+
+        s_md = export_standup_report(report, fmt="md")
+        self.assertIn("# Daily Standup (2026-12-18)", s_md)
+        self.assertIn("Implement export", s_md)
+
+        with self.assertRaises(ValueError):
+            export_weekday_breakdown(weekdays, fmt="xml")
+        with self.assertRaises(ValueError):
+            export_standup_report(report, fmt="yaml")
 
 
 if __name__ == "__main__":
