@@ -185,6 +185,45 @@ class ActivityDay:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class WeekdayStats:
+    """Aggregated productivity counts grouped by day of week (Monday..Sunday)."""
+
+    weekday_index: int
+    weekday: str
+    tasks_completed: int
+    focus_sessions: int
+    focus_minutes: int
+    notes_created: int
+    snippets_created: int
+    habit_checkins: int
+    total_events: int
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize weekday stats to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class StandupReport:
+    """Daily developer standup digest summarizing recent work and today's priorities."""
+
+    date: str
+    previous_date: str
+    completed_yesterday: tuple[dict[str, Any], ...]
+    completed_today: tuple[dict[str, Any], ...]
+    focus_sessions_today: int
+    focus_minutes_today: int
+    overdue_tasks: tuple[dict[str, Any], ...]
+    planned_tasks: tuple[dict[str, Any], ...]
+    pending_habits: tuple[str, ...]
+    active_day_streak: int
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize standup report to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
 def _series_to_dict(stats: WeeklyStats | TrendStats) -> dict[str, Any]:
     payload = asdict(stats)
     payload["days"] = [day.to_dict() for day in stats.days]
@@ -677,3 +716,110 @@ def compute_activity_heatmap(
             )
         )
     return heatmap
+
+
+_WEEKDAY_NAMES = (
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+)
+
+
+def compute_weekday_breakdown(
+    storage: Storage,
+    days: int = 30,
+    end_date: str | None = None,
+) -> list[WeekdayStats]:
+    """Aggregate completed tasks, focus, vault activity, and habits by weekday."""
+    if days < 1 or days > 365:
+        raise ValueError("Weekday window days must be between 1 and 365.")
+    _, _, daily_items = _collect_window(storage, days, end_date=end_date)
+    buckets = [[0, 0, 0, 0, 0, 0] for _ in range(7)]
+    for day in daily_items:
+        idx = date.fromisoformat(day.date).weekday()
+        bucket = buckets[idx]
+        bucket[0] += day.tasks_completed
+        bucket[1] += day.focus_sessions
+        bucket[2] += day.focus_minutes
+        bucket[3] += day.notes_created
+        bucket[4] += day.snippets_created
+        bucket[5] += day.habit_checkins
+
+    results: list[WeekdayStats] = []
+    for idx, name in enumerate(_WEEKDAY_NAMES):
+        tasks_done, sessions, minutes, notes, snippets, habits = buckets[idx]
+        total_events = tasks_done + sessions + notes + snippets + habits
+        results.append(
+            WeekdayStats(
+                weekday_index=idx,
+                weekday=name,
+                tasks_completed=tasks_done,
+                focus_sessions=sessions,
+                focus_minutes=minutes,
+                notes_created=notes,
+                snippets_created=snippets,
+                habit_checkins=habits,
+                total_events=total_events,
+            )
+        )
+    return results
+
+
+def _task_standup_item(task: Any) -> dict[str, Any]:
+    return {
+        "id": task.id,
+        "title": task.title,
+        "priority": task.priority,
+        "due_date": task.due_date,
+    }
+
+
+def build_standup_report(
+    storage: Storage, target_date: str | None = None
+) -> StandupReport:
+    """Build a daily standup digest for target_date (default: today UTC)."""
+    ref_date = _resolve_date(target_date)
+    day_str = ref_date.isoformat()
+    prev_str = (ref_date - timedelta(days=1)).isoformat()
+
+    daily = compute_daily_stats(storage, target_date=day_str)
+    all_tasks = storage.list_tasks(sort_by="priority")
+    completed_yesterday = tuple(
+        _task_standup_item(t)
+        for t in all_tasks
+        if t.status == "done" and _date_part(t.completed_at) == prev_str
+    )
+    completed_today = tuple(
+        _task_standup_item(t)
+        for t in all_tasks
+        if t.status == "done" and _date_part(t.completed_at) == day_str
+    )
+    overdue = tuple(
+        _task_standup_item(t)
+        for t in storage.list_tasks(overdue=True, as_of=day_str, sort_by="priority")
+    )
+    overdue_ids = {item["id"] for item in overdue}
+    planned = tuple(
+        _task_standup_item(t)
+        for t in all_tasks
+        if t.status != "done" and t.id not in overdue_ids
+    )
+    streaks = storage.list_habit_streaks(as_of=day_str)
+    pending_habits = tuple(s.habit.name for s in streaks if not s.checked_today)
+
+    return StandupReport(
+        date=day_str,
+        previous_date=prev_str,
+        completed_yesterday=completed_yesterday,
+        completed_today=completed_today,
+        focus_sessions_today=daily.focus_sessions,
+        focus_minutes_today=daily.focus_minutes,
+        overdue_tasks=overdue,
+        planned_tasks=planned,
+        pending_habits=pending_habits,
+        active_day_streak=compute_active_day_streak(storage, as_of=day_str),
+    )

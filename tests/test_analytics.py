@@ -9,6 +9,7 @@ from pathlib import Path
 
 from devpulse.analytics import (
     build_dashboard_summary,
+    build_standup_report,
     compute_active_day_streak,
     compute_activity_heatmap,
     compute_daily_stats,
@@ -19,6 +20,7 @@ from devpulse.analytics import (
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
+    compute_weekday_breakdown,
     compute_weekly_stats,
 )
 from devpulse.storage import Storage
@@ -308,6 +310,52 @@ class AnalyticsTests(unittest.TestCase):
             compute_activity_heatmap(self.storage, days=0)
         with self.assertRaises(ValueError):
             compute_activity_heatmap(self.storage, days=366)
+
+    def test_compute_weekday_breakdown_and_standup_report(self) -> None:
+        self._seed_dated_records()
+        # 2026-12-18 is a Friday (weekday_index=4); 2026-12-14 is a Monday (0)
+        weekdays = compute_weekday_breakdown(
+            self.storage, days=7, end_date="2026-12-18"
+        )
+        self.assertEqual(len(weekdays), 7)
+        by_day = {item.weekday: item for item in weekdays}
+        self.assertEqual(by_day["Friday"].tasks_completed, 1)
+        self.assertEqual(by_day["Friday"].focus_minutes, 45)
+        self.assertEqual(by_day["Friday"].notes_created, 1)
+        self.assertEqual(by_day["Friday"].habit_checkins, 1)
+        self.assertEqual(by_day["Monday"].focus_minutes, 30)
+        self.assertEqual(by_day["Wednesday"].snippets_created, 1)
+        self.assertEqual(by_day["Friday"].to_dict()["weekday_index"], 4)
+
+        with self.assertRaises(ValueError):
+            compute_weekday_breakdown(self.storage, days=0)
+        with self.assertRaises(ValueError):
+            compute_weekday_breakdown(self.storage, days=366)
+
+        yday_task = self.storage.add_task("Yesterday win", priority="high")
+        self.storage.complete_task(yday_task.id)
+        conn = sqlite3.connect(self.db_path)
+        try:
+            conn.execute(
+                "UPDATE tasks SET completed_at = '2026-12-17T16:00:00+00:00' WHERE id = ?",
+                (yday_task.id,),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        self.storage.add_task("Overdue blocker", priority="high", due_date="2026-12-10")
+        self.storage.add_habit("Evening reading")
+
+        report = build_standup_report(self.storage, target_date="2026-12-18")
+        self.assertEqual(report.date, "2026-12-18")
+        self.assertEqual(report.previous_date, "2026-12-17")
+        self.assertEqual([t["title"] for t in report.completed_yesterday], ["Yesterday win"])
+        self.assertEqual([t["title"] for t in report.completed_today], ["Ship analytics"])
+        self.assertEqual(report.focus_minutes_today, 45)
+        self.assertEqual([t["title"] for t in report.overdue_tasks], ["Overdue blocker"])
+        self.assertEqual([t["title"] for t in report.planned_tasks], ["Write tests"])
+        self.assertEqual(report.pending_habits, ("Evening reading",))
+        self.assertEqual(report.to_dict()["active_day_streak"], 5)
 
 
 if __name__ == "__main__":
