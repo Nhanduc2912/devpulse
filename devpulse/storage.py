@@ -356,6 +356,16 @@ class Storage:
             ).fetchone()
         return mapper(row) if row is not None else None
 
+    def _fetch_all(
+        self,
+        query: str,
+        params: Iterable[object],
+        mapper: Callable[[sqlite3.Row], _T],
+    ) -> list[_T]:
+        with self._connect() as conn:
+            rows = conn.execute(query, tuple(params)).fetchall()
+        return [mapper(row) for row in rows]
+
     def _delete_by_id(self, table: str, row_id: int) -> bool:
         with self._connect() as conn:
             cursor = conn.execute(f"DELETE FROM {table} WHERE id = ?", (row_id,))
@@ -473,9 +483,7 @@ class Storage:
             search_columns=("title", "tags"),
         )
 
-        with self._connect() as conn:
-            rows = conn.execute(query, params).fetchall()
-        return [self._row_to_task(row) for row in rows]
+        return self._fetch_all(query, params, self._row_to_task)
 
     def complete_task(self, task_id: int) -> bool:
         """Mark a task as completed. Returns True if a row was updated."""
@@ -716,9 +724,7 @@ class Storage:
             "ORDER BY id DESC LIMIT ?",
             exact_filters=exact_filters,
         )
-        with self._connect() as conn:
-            rows = conn.execute(query, (*params, limit)).fetchall()
-        return [self._row_to_session(row) for row in rows]
+        return self._fetch_all(query, (*params, limit), self._row_to_session)
 
     def delete_session(self, session_id: int) -> bool:
         """Delete a focus session by ID. Returns True if removed."""
@@ -833,9 +839,7 @@ class Storage:
             search_columns=("title", "body", "tags"),
         )
 
-        with self._connect() as conn:
-            rows = conn.execute(query, params).fetchall()
-        return [self._row_to_note(row) for row in rows]
+        return self._fetch_all(query, params, self._row_to_note)
 
     def get_note(self, note_id: int) -> Note | None:
         """Fetch a single note by ID."""
@@ -949,9 +953,7 @@ class Storage:
             search_columns=("title", "code", "tags"),
         )
 
-        with self._connect() as conn:
-            rows = conn.execute(query, params).fetchall()
-        return [self._row_to_snippet(row) for row in rows]
+        return self._fetch_all(query, params, self._row_to_snippet)
 
     def get_snippet(self, snippet_id: int) -> Snippet | None:
         """Fetch a snippet by ID."""
@@ -1103,13 +1105,12 @@ class Storage:
         habits: list[Habit] = []
         if entity in {"all", "habits"}:
             needle = f"%{cleaned.lower()}%"
-            with self._connect() as conn:
-                habit_rows = conn.execute(
-                    "SELECT id, name, target_per_week, created_at FROM habits "
-                    "WHERE LOWER(name) LIKE ? ORDER BY id ASC",
-                    (needle,),
-                ).fetchall()
-            habits = [self._row_to_habit(row) for row in habit_rows]
+            habits = self._fetch_all(
+                "SELECT id, name, target_per_week, created_at FROM habits "
+                "WHERE LOWER(name) LIKE ? ORDER BY id ASC",
+                (needle,),
+                self._row_to_habit,
+            )
 
         return {
             "tasks": self.list_tasks(search=cleaned) if entity in {"all", "tasks"} else [],
@@ -1170,11 +1171,11 @@ class Storage:
 
     def list_habits(self) -> list[Habit]:
         """Return all tracked habits ordered by creation."""
-        with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT id, name, target_per_week, created_at FROM habits ORDER BY id ASC"
-            ).fetchall()
-        return [self._row_to_habit(row) for row in rows]
+        return self._fetch_all(
+            "SELECT id, name, target_per_week, created_at FROM habits ORDER BY id ASC",
+            (),
+            self._row_to_habit,
+        )
 
     def delete_habit(self, habit_id: int) -> bool:
         """Delete a habit and its check-in logs. Returns True if removed."""
@@ -1270,9 +1271,7 @@ class Storage:
             exact_filters=exact_filters,
         )
         exec_params = (*params, limit) if limit is not None else params
-        with self._connect() as conn:
-            rows = conn.execute(query, exec_params).fetchall()
-        return [self._row_to_habit_log(row) for row in rows]
+        return self._fetch_all(query, exec_params, self._row_to_habit_log)
 
     @staticmethod
     def _compute_habit_streak(
