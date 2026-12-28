@@ -3,14 +3,14 @@
 A lightweight, modular developer productivity CLI and local dashboard built incrementally in Python.
 
 ## Features
-- **Tasks**: Manage tasks with priorities, tags, due dates, priority/overdue/due-soon filtering, detail inspection, editing, reopen, search, sorting, and completed-task cleanup (`task add/list/show/edit/done/reopen/rm/clear-done`)
-- **Focus Timer**: Start, stop, inspect, edit, filter (including `--since`/`--until`), delete, clear stopped sessions, and log current or backdated Pomodoro focus sessions (`timer start/stop/status/log/list/edit/rm/clear-stopped`)
+- **Tasks**: Manage tasks with priorities, tags, due dates, priority/overdue/due-soon/untagged filtering, detail inspection, editing, reopen, search, sorting, and completed-task cleanup (`task add/list/show/edit/done/reopen/rm/clear-done`)
+- **Focus Timer**: Start, stop, inspect (`timer show`), edit, search/filter (including `--search`, `--since`/`--until`), delete, clear stopped sessions, and log current or backdated Pomodoro focus sessions (`timer start/stop/status/log/list/show/edit/rm/clear-stopped`)
 - **Quick Notes**: Capture, edit, filter (including `--since`/`--until`), and search tagged notes in your markdown journal (`note add/list/search/show/edit/rm`)
 - **Snippet Vault**: Save, edit, filter (including `--since`/`--until`), summarize by language, and retrieve reusable code snippets (`snippet add/list/get/edit/langs/rm`)
 - **Habit Tracker**: Track daily coding habits, edits, date-ranged check-in history, streaks, and weekly progress (`habit add/list/edit/check/uncheck/logs/streak/rm`)
-- **Analytics, Tags, Search & Summary**: View and export daily, weekly, trend, activity heatmap (`stats activity`), priority breakdown, habit goal progress (with progress bars), cross-entity tag activity, focus overview (`stats focus --summary`), and per-task or per-tag focus stats (`stats daily/weekly/trends/activity/focus/priorities/habits/tags/export`), cross-entity tag counts, rename & removal (`tags`, `tags --rename`, `tags --remove`), entity-scoped workspace search (`search`), or a single-screen snapshot (`summary`) with active day streaks
+- **Analytics, Standup, Tags, Search & Summary**: View and export daily, weekly, trend, activity heatmap (`stats activity`), weekday breakdown (`stats weekdays`), priority breakdown, habit goal progress (with progress bars), cross-entity tag activity, focus overview (`stats focus --summary`), and per-task or per-tag focus stats (`stats daily/weekly/trends/activity/weekdays/focus/priorities/habits/tags/export`), generate daily standup digests (`standup`), cross-entity tag counts, rename & removal (`tags`, `tags --rename`, `tags --remove`), entity-scoped workspace search (`search`), or a single-screen snapshot (`summary`) with active day streaks
 - **Export, Import & Completion**: Export backups as JSON, CSV, or Markdown (`export`), restore or dry-run merge JSON backups with ID remapping (`import`), and generate option-aware shell completions (`completion`)
-- **Local Web Dashboard**: Built-in HTTP server (`serve`) with REST JSON API, global workspace search, interactive tasks (with priority, tag, overdue, and due-soon filters, inline modal editing, and clear-done), focus timer with 30-day overview, backdated log date picker, status filter, clear-stopped, task linking & session edit modal, habit check/uncheck, edit modal & check-in history modal, notes/snippets search, tag & language filters, edit modals & copy UI, clickable tag filtering, tag rename & removal, JSON/CSV/Markdown exports, JSON backup import, 30-day activity heatmap, and SVG productivity trend charts
+- **Local Web Dashboard**: Built-in HTTP server (`serve`) with REST JSON API, global workspace search, daily standup digest modal with Markdown copy, interactive tasks (with priority, tag/untagged, overdue, and due-soon filters, inline modal editing, and clear-done), focus timer with 30-day overview, backdated log date picker, session search & status filter, clear-stopped, task linking & session edit modal, habit check/uncheck, edit modal & check-in history modal, notes/snippets search, tag & language filters, edit modals & copy UI, clickable tag filtering, tag rename & removal, JSON/CSV/Markdown exports, JSON backup import, 30-day activity heatmap, weekday activity insights, and SVG productivity trend charts
 
 ## Quick Start
 ```bash
@@ -22,6 +22,7 @@ python -m devpulse task list --sort priority --table
 python -m devpulse task list --priority high
 python -m devpulse task list --overdue
 python -m devpulse task list --due-soon 7
+python -m devpulse task list --untagged
 python -m devpulse task show 1
 python -m devpulse task edit 1 --priority medium --clear-due
 python -m devpulse task done 1
@@ -32,7 +33,8 @@ python -m devpulse task clear-done
 python -m devpulse timer start "Deep work" --minutes 25
 python -m devpulse timer stop --completed
 python -m devpulse timer log "Code review" --minutes 20 --date 2026-12-26
-python -m devpulse timer list --status completed --since 2026-12-01 --until 2026-12-31 --table
+python -m devpulse timer list --status completed --search review --since 2026-12-01 --until 2026-12-31 --table
+python -m devpulse timer show 1
 python -m devpulse timer edit 1 --minutes 30 --task-id 1
 python -m devpulse timer rm 1
 python -m devpulse timer clear-stopped
@@ -61,6 +63,7 @@ python -m devpulse habit streak --table
 
 # Productivity stats, tags, search, summary & exports
 python -m devpulse summary
+python -m devpulse standup --format md
 python -m devpulse tags --table
 python -m devpulse tags --rename old-tag new-tag
 python -m devpulse tags --remove legacy-tag
@@ -70,6 +73,8 @@ python -m devpulse stats weekly --breakdown
 python -m devpulse stats trends --days 14 --table
 python -m devpulse stats activity --days 30 --table
 python -m devpulse stats activity --format csv
+python -m devpulse stats weekdays --days 30 --table
+python -m devpulse stats weekdays --format md
 python -m devpulse stats focus --table
 python -m devpulse stats focus --by-tag --format md
 python -m devpulse stats focus --summary --table
@@ -95,11 +100,12 @@ python -m devpulse serve --host 127.0.0.1 --port 8420 --open
 - `GET /` — Interactive HTML/CSS/JS dashboard with SVG trend charts
 - `GET /api/health` — Server health and version metadata
 - `GET /api/summary` — Daily, weekly, task (including `tasks_overdue`, `tasks_due_soon`, and `task_completion_rate`), vault, `habits_on_track`, `active_day_streak`, and active timer overview
-- `GET /api/stats/daily`, `GET /api/stats/weekly`, `GET /api/stats/trends?days=14`, `GET /api/stats/activity?days=30`, `GET /api/stats/focus-by-task`, `GET /api/stats/focus-by-tag`, `GET /api/stats/focus-overview`, `GET /api/stats/priorities`, `GET /api/stats/habits`, `GET /api/stats/tags` — Productivity metrics, trend series, 30-day activity heatmap, per-task/per-tag focus totals, aggregate focus overview, priority breakdown, weekly habit goal progress, and cross-entity tag activity breakdown
+- `GET /api/standup` (supports `?date=`) — Daily standup digest JSON and rendered Markdown (`completed_yesterday`, `completed_today`, `overdue_tasks`, `planned_tasks`, `pending_habits`, `markdown`)
+- `GET /api/stats/daily`, `GET /api/stats/weekly`, `GET /api/stats/trends?days=14`, `GET /api/stats/activity?days=30`, `GET /api/stats/weekdays?days=30`, `GET /api/stats/focus-by-task`, `GET /api/stats/focus-by-tag`, `GET /api/stats/focus-overview`, `GET /api/stats/priorities`, `GET /api/stats/habits`, `GET /api/stats/tags` — Productivity metrics, trend series, 30-day activity heatmap, weekday activity breakdown, per-task/per-tag focus totals, aggregate focus overview, priority breakdown, weekly habit goal progress, and cross-entity tag activity breakdown
 - `GET /api/tags` (supports `?entity=all|tasks|notes|snippets`), `POST /api/tags/rename`, `POST /api/tags/remove` — Cross-entity tag usage counts, tag renaming, and tag removal
 - `GET /api/search?q=<query>` (supports `&entity=all|tasks|notes|snippets|habits`) — Unified or entity-scoped search across tasks, notes, snippets, and habits
-- `GET /api/tasks` (supports `?status=`, `?priority=`, `?tag=`, `?search=`, `?sort=`, `?overdue=true`, `?due_within=<days>`), `GET /api/tasks/<id>`, `POST /api/tasks`, `POST /api/tasks/clear-done`, `PATCH /api/tasks/<id>`, `POST /api/tasks/<id>/done`, `POST /api/tasks/<id>/reopen`, `DELETE /api/tasks/<id>`
-- `GET /api/timer` (supports `?status=`, `?task_id=`, `?since=`, `?until=`, `?limit=`), `GET /api/timer/<id>`, `POST /api/timer/start`, `POST /api/timer/stop`, `POST /api/timer/log` (supports optional `date`), `POST /api/timer/clear-stopped`, `PATCH /api/timer/<id>`, `DELETE /api/timer/<id>`
+- `GET /api/tasks` (supports `?status=`, `?priority=`, `?tag=`, `?untagged=true`, `?search=`, `?sort=`, `?overdue=true`, `?due_within=<days>`), `GET /api/tasks/<id>`, `POST /api/tasks`, `POST /api/tasks/clear-done`, `PATCH /api/tasks/<id>`, `POST /api/tasks/<id>/done`, `POST /api/tasks/<id>/reopen`, `DELETE /api/tasks/<id>`
+- `GET /api/timer` (supports `?status=`, `?task_id=`, `?search=`, `?since=`, `?until=`, `?limit=`), `GET /api/timer/<id>`, `POST /api/timer/start`, `POST /api/timer/stop`, `POST /api/timer/log` (supports optional `date`), `POST /api/timer/clear-stopped`, `PATCH /api/timer/<id>`, `DELETE /api/timer/<id>`
 - `GET /api/habits`, `GET /api/habits/<id>`, `GET /api/habits/<id>/logs` (supports `?limit=`, `?since=`, `?until=`), `POST /api/habits`, `PATCH /api/habits/<id>`, `POST /api/habits/<id>/check`, `POST /api/habits/<id>/uncheck`, `DELETE /api/habits/<id>`
 - `GET /api/notes` (supports `?tag=`, `?search=`, `?since=`, `?until=`), `GET /api/notes/<id>`, `POST /api/notes`, `PATCH /api/notes/<id>`, `DELETE /api/notes/<id>`
 - `GET /api/snippets` (supports `?lang=`, `?tag=`, `?search=`, `?since=`, `?until=`), `GET /api/snippets/<id>`, `GET /api/snippets/languages`, `POST /api/snippets`, `PATCH /api/snippets/<id>`, `DELETE /api/snippets/<id>`
