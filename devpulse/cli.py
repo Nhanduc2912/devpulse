@@ -524,38 +524,19 @@ def build_parser() -> argparse.ArgumentParser:
         output_help="Optional output file path (used with --format).",
     )
 
-    stats_activity = stats_sub.add_parser(
-        "activity", help="Show daily activity heatmap summary."
+    _add_windowed_stats_parser(
+        stats_sub,
+        "activity",
+        "Show daily activity heatmap summary.",
+        days_help="Number of days in activity window (1-365, default: 30).",
+        table_help="Render activity heatmap as an aligned table.",
     )
-    stats_activity.add_argument(
-        "--days",
-        type=int,
-        default=30,
-        help="Number of days in activity window (1-365, default: 30).",
-    )
-    _add_end_date_option(stats_activity)
-    _add_table_option(stats_activity, "Render activity heatmap as an aligned table.")
-    _add_export_options(
-        stats_activity,
-        format_help="Optional structured export format (json, csv, md).",
-        output_help="Optional output file path (used with --format).",
-    )
-
-    stats_weekdays = stats_sub.add_parser(
-        "weekdays", help="Show productivity breakdown by day of week."
-    )
-    stats_weekdays.add_argument(
-        "--days",
-        type=int,
-        default=30,
-        help="Number of days in weekday window (1-365, default: 30).",
-    )
-    _add_end_date_option(stats_weekdays)
-    _add_table_option(stats_weekdays, "Render weekday breakdown as an aligned table.")
-    _add_export_options(
-        stats_weekdays,
-        format_help="Optional structured export format (json, csv, md).",
-        output_help="Optional output file path (used with --format).",
+    _add_windowed_stats_parser(
+        stats_sub,
+        "weekdays",
+        "Show productivity breakdown by day of week.",
+        days_help="Number of days in weekday window (1-365, default: 30).",
+        table_help="Render weekday breakdown as an aligned table.",
     )
 
     stats_export = stats_sub.add_parser("export", help="Export daily, weekly, or trend stats.")
@@ -783,6 +764,26 @@ def _add_export_options(
         default=None,
         help=output_help,
     )
+
+
+def _add_windowed_stats_parser(
+    stats_sub: argparse._SubParsersAction[argparse.ArgumentParser],
+    name: str,
+    help_text: str,
+    *,
+    days_help: str,
+    table_help: str,
+) -> argparse.ArgumentParser:
+    sub = stats_sub.add_parser(name, help=help_text)
+    sub.add_argument("--days", type=int, default=30, help=days_help)
+    _add_end_date_option(sub)
+    _add_table_option(sub, table_help)
+    _add_export_options(
+        sub,
+        format_help="Optional structured export format (json, csv, md).",
+        output_help="Optional output file path (used with --format).",
+    )
+    return sub
 
 
 def _format_tags(tags: tuple[str, ...]) -> str:
@@ -1487,6 +1488,35 @@ def _render_stats_items(
     return 0
 
 
+def _run_stats_report(
+    args: argparse.Namespace,
+    loader: Callable[[], Sequence[object]],
+    exporter: object,
+    export_label: str,
+    *,
+    headers: Sequence[str],
+    row_builder: object,
+    line_builder: object,
+    empty_message: str | None = None,
+) -> int:
+    try:
+        items = loader()
+        exported = _maybe_export_stats_items(args, items, exporter, export_label)
+        if exported is not None:
+            return exported
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+    return _render_stats_items(
+        items,
+        use_table=args.table,
+        headers=headers,
+        row_builder=row_builder,
+        line_builder=line_builder,
+        empty_message=empty_message,
+    )
+
+
 def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
     if args.stats_action == "daily":
         try:
@@ -1577,63 +1607,47 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
                 )
                 return 0
             if args.by_tag:
-                tag_items = compute_focus_by_tag(
-                    storage, days=args.days, end_date=args.end_date
-                )
-                exported = _maybe_export_stats_items(
-                    args, tag_items, export_tag_focus, "tag focus stats"
-                )
-                if exported is not None:
-                    return exported
-                return _render_stats_items(
-                    tag_items,
-                    use_table=args.table,
+                return _run_stats_report(
+                    args,
+                    lambda: compute_focus_by_tag(
+                        storage, days=args.days, end_date=args.end_date
+                    ),
+                    export_tag_focus,
+                    "tag focus stats",
                     headers=["Tag", "Sessions", "Minutes"],
                     row_builder=lambda item: [item.tag, item.sessions, item.minutes],
                     line_builder=lambda item: f"{item.tag}: {item.minutes}m ({item.sessions} sessions)",
                     empty_message="No completed focus sessions found.",
                 )
-            items = compute_focus_by_task(
-                storage, days=args.days, end_date=args.end_date
+            return _run_stats_report(
+                args,
+                lambda: compute_focus_by_task(
+                    storage, days=args.days, end_date=args.end_date
+                ),
+                export_focus_summary,
+                "focus stats",
+                headers=["Task", "Title", "Sessions", "Minutes"],
+                row_builder=lambda item: [
+                    f"#{item.task_id}" if item.task_id is not None else "-",
+                    item.title,
+                    item.sessions,
+                    item.minutes,
+                ],
+                line_builder=lambda item: (
+                    f"{f'#{item.task_id} ' if item.task_id is not None else ''}"
+                    f"{item.title}: {item.minutes}m ({item.sessions} sessions)"
+                ),
+                empty_message="No completed focus sessions found.",
             )
-            exported = _maybe_export_stats_items(
-                args, items, export_focus_summary, "focus stats"
-            )
-            if exported is not None:
-                return exported
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
-        return _render_stats_items(
-            items,
-            use_table=args.table,
-            headers=["Task", "Title", "Sessions", "Minutes"],
-            row_builder=lambda item: [
-                f"#{item.task_id}" if item.task_id is not None else "-",
-                item.title,
-                item.sessions,
-                item.minutes,
-            ],
-            line_builder=lambda item: (
-                f"{f'#{item.task_id} ' if item.task_id is not None else ''}"
-                f"{item.title}: {item.minutes}m ({item.sessions} sessions)"
-            ),
-            empty_message="No completed focus sessions found.",
-        )
     if args.stats_action == "priorities":
-        try:
-            items = compute_priority_breakdown(storage, as_of=args.as_of)
-            exported = _maybe_export_stats_items(
-                args, items, export_priority_breakdown, "priority stats"
-            )
-            if exported is not None:
-                return exported
-        except ValueError as exc:
-            print(f"Error: {exc}")
-            return 1
-        return _render_stats_items(
-            items,
-            use_table=args.table,
+        return _run_stats_report(
+            args,
+            lambda: compute_priority_breakdown(storage, as_of=args.as_of),
+            export_priority_breakdown,
+            "priority stats",
             headers=["Priority", "Open", "Done", "Overdue", "Total"],
             row_builder=lambda item: [
                 item.priority,
@@ -1648,19 +1662,11 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             ),
         )
     if args.stats_action == "habits":
-        try:
-            items = compute_habit_progress(storage, as_of=args.as_of)
-            exported = _maybe_export_stats_items(
-                args, items, export_habit_progress, "habit stats"
-            )
-            if exported is not None:
-                return exported
-        except ValueError as exc:
-            print(f"Error: {exc}")
-            return 1
-        return _render_stats_items(
-            items,
-            use_table=args.table,
+        return _run_stats_report(
+            args,
+            lambda: compute_habit_progress(storage, as_of=args.as_of),
+            export_habit_progress,
+            "habit stats",
             headers=["ID", "Habit", "Week", "Progress", "Bar", "Status", "Streak"],
             row_builder=lambda item: [
                 item.habit_id,
@@ -1681,21 +1687,13 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             empty_message="No habits found.",
         )
     if args.stats_action == "tags":
-        try:
-            items = compute_tag_breakdown(
+        return _run_stats_report(
+            args,
+            lambda: compute_tag_breakdown(
                 storage, days=args.days, end_date=args.end_date
-            )
-            exported = _maybe_export_stats_items(
-                args, items, export_tag_breakdown, "tag stats"
-            )
-            if exported is not None:
-                return exported
-        except ValueError as exc:
-            print(f"Error: {exc}")
-            return 1
-        return _render_stats_items(
-            items,
-            use_table=args.table,
+            ),
+            export_tag_breakdown,
+            "tag stats",
             headers=["Tag", "Open", "Done", "Notes", "Snippets", "Focus (m)", "Total"],
             row_builder=lambda item: [
                 item.tag,
@@ -1713,21 +1711,13 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             empty_message="No tagged items found.",
         )
     if args.stats_action == "activity":
-        try:
-            items = compute_activity_heatmap(
+        return _run_stats_report(
+            args,
+            lambda: compute_activity_heatmap(
                 storage, days=args.days, end_date=args.end_date
-            )
-            exported = _maybe_export_stats_items(
-                args, items, export_activity_heatmap, "activity heatmap"
-            )
-            if exported is not None:
-                return exported
-        except ValueError as exc:
-            print(f"Error: {exc}")
-            return 1
-        return _render_stats_items(
-            items,
-            use_table=args.table,
+            ),
+            export_activity_heatmap,
+            "activity heatmap",
             headers=[
                 "Date",
                 "Events",
@@ -1755,21 +1745,13 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             ),
         )
     if args.stats_action == "weekdays":
-        try:
-            items = compute_weekday_breakdown(
+        return _run_stats_report(
+            args,
+            lambda: compute_weekday_breakdown(
                 storage, days=args.days, end_date=args.end_date
-            )
-            exported = _maybe_export_stats_items(
-                args, items, export_weekday_breakdown, "weekday stats"
-            )
-            if exported is not None:
-                return exported
-        except ValueError as exc:
-            print(f"Error: {exc}")
-            return 1
-        return _render_stats_items(
-            items,
-            use_table=args.table,
+            ),
+            export_weekday_breakdown,
+            "weekday stats",
             headers=[
                 "Weekday",
                 "Events",
