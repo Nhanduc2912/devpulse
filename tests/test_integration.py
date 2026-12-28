@@ -891,6 +891,110 @@ class DevPulseIntegrationTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=2)
 
+    def test_standup_weekdays_session_search_and_untagged_round_trip(self) -> None:
+        self.assertEqual(
+            self._run("task", "add", "Tagged API task", "--tags", "api")[0], 0
+        )
+        self.assertEqual(
+            self._run(
+                "task",
+                "add",
+                "Untagged blocker",
+                "--priority",
+                "high",
+                "--due",
+                "2026-12-10",
+            )[0],
+            0,
+        )
+        self.assertEqual(
+            self._run(
+                "timer",
+                "log",
+                "Architecture deep dive",
+                "--minutes",
+                "50",
+                "--task-id",
+                "1",
+                "--date",
+                "2026-12-18",
+            )[0],
+            0,
+        )
+        self.assertEqual(self._run("habit", "add", "Morning triage")[0], 0)
+        self.assertEqual(
+            self._run("habit", "check", "1", "--date", "2026-12-18")[0], 0
+        )
+
+        code, untagged_out = self._run("task", "list", "--untagged")
+        self.assertEqual(code, 0)
+        self.assertIn("Untagged blocker", untagged_out)
+        self.assertNotIn("Tagged API task", untagged_out)
+
+        code, show_out = self._run("timer", "show", "1")
+        self.assertEqual(code, 0)
+        self.assertIn("# Focus Session #1: Architecture deep dive", show_out)
+        self.assertIn("Tagged API task", show_out)
+
+        code, timer_search_out = self._run("timer", "list", "--search", "architecture")
+        self.assertEqual(code, 0)
+        self.assertIn("Architecture deep dive", timer_search_out)
+
+        code, weekdays_json = self._run(
+            "stats",
+            "weekdays",
+            "--days",
+            "7",
+            "--end-date",
+            "2026-12-18",
+            "--format",
+            "json",
+        )
+        self.assertEqual(code, 0)
+        weekday_items = {
+            item["weekday"]: item for item in json.loads(weekdays_json)["items"]
+        }
+        self.assertEqual(weekday_items["Friday"]["focus_minutes"], 50)
+        self.assertEqual(weekday_items["Friday"]["habit_checkins"], 1)
+
+        code, standup_md = self._run("standup", "--date", "2026-12-18", "--format", "md")
+        self.assertEqual(code, 0)
+        self.assertIn("# Daily Standup (2026-12-18)", standup_md)
+        self.assertIn("Untagged blocker", standup_md)
+        self.assertIn("50m (1 sessions)", standup_md)
+
+        storage = Storage(Config.from_env().db_path)
+        server = create_server(storage, host="127.0.0.1", port=0, quiet=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with urlopen(f"{base}/api/tasks?untagged=true", timeout=5) as resp:
+                untagged_tasks = json.loads(resp.read().decode("utf-8"))["tasks"]
+                self.assertEqual([t["title"] for t in untagged_tasks], ["Untagged blocker"])
+
+            with urlopen(f"{base}/api/timer?search=deep", timeout=5) as resp:
+                sessions = json.loads(resp.read().decode("utf-8"))["sessions"]
+                self.assertEqual([s["label"] for s in sessions], ["Architecture deep dive"])
+
+            with urlopen(
+                f"{base}/api/stats/weekdays?days=7&end_date=2026-12-18", timeout=5
+            ) as resp:
+                api_weekdays = {
+                    item["weekday"]: item
+                    for item in json.loads(resp.read().decode("utf-8"))["items"]
+                }
+                self.assertEqual(api_weekdays["Friday"]["focus_minutes"], 50)
+
+            with urlopen(f"{base}/api/standup?date=2026-12-18", timeout=5) as resp:
+                api_standup = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(api_standup["focus_minutes_today"], 50)
+                self.assertIn("Untagged blocker", api_standup["markdown"])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
 
 if __name__ == "__main__":
     unittest.main()
