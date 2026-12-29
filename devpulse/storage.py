@@ -443,8 +443,10 @@ class Storage:
         priority: str | None = None,
         due_within: int | None = None,
         untagged: bool = False,
+        since: str | None = None,
+        until: str | None = None,
     ) -> list[Task]:
-        """Return tasks filtered by status/priority/tag/untagged/search/overdue/due_within and sorted."""
+        """Return tasks filtered by status/priority/tag/untagged/search/dates/overdue/due_within and sorted."""
         order_clauses = {
             "newest": "ORDER BY id DESC",
             "priority": (
@@ -470,6 +472,9 @@ class Storage:
             exact_filters.append(("status = ?", status))
         if priority is not None:
             exact_filters.append(("priority = ?", self._validate_priority(priority)))
+        self._append_date_range_filters(
+            exact_filters, "SUBSTR(created_at, 1, 10)", since, until
+        )
         if overdue or due_within is not None:
             ref_date = self.resolve_date(as_of, field_name="date")
             ref_day = ref_date.isoformat()
@@ -834,10 +839,11 @@ class Storage:
         tag: str | None = None,
         search: str | None = None,
         *,
+        untagged: bool = False,
         since: str | None = None,
         until: str | None = None,
     ) -> list[Note]:
-        """Return notes ordered newest first, optionally filtered by tag, search, or dates."""
+        """Return notes ordered newest first, optionally filtered by tag, untagged, search, or dates."""
         exact_filters: list[tuple[str, object]] = []
         self._append_date_range_filters(
             exact_filters, "SUBSTR(created_at, 1, 10)", since, until
@@ -847,6 +853,7 @@ class Storage:
             "ORDER BY id DESC",
             exact_filters=exact_filters,
             tag=tag,
+            untagged=untagged,
             search=search,
             search_columns=("title", "body", "tags"),
         )
@@ -945,6 +952,7 @@ class Storage:
         tag: str | None = None,
         search: str | None = None,
         *,
+        untagged: bool = False,
         since: str | None = None,
         until: str | None = None,
     ) -> list[Snippet]:
@@ -961,6 +969,7 @@ class Storage:
             "ORDER BY id DESC",
             exact_filters=exact_filters,
             tag=tag,
+            untagged=untagged,
             search=search,
             search_columns=("title", "code", "tags"),
         )

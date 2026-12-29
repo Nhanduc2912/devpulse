@@ -108,6 +108,18 @@ class StorageSnippetTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.list_snippets(since="bad-date")
 
+    def test_list_untagged_snippets_and_validation(self) -> None:
+        self.storage.add_snippet("Tagged", "python", "x = 1", tags="util")
+        plain = self.storage.add_snippet("Plain", "python", "y = 2")
+        cleared = self.storage.add_snippet("Cleared", "bash", "echo hi", tags="tmp")
+        self.storage.update_snippet(cleared.id, tags="")
+
+        untagged = self.storage.list_snippets(untagged=True)
+        self.assertEqual([s.id for s in untagged], [cleared.id, plain.id])
+
+        with self.assertRaises(ValueError):
+            self.storage.list_snippets(tag="util", untagged=True)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -369,6 +369,25 @@ class StorageTaskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.list_tasks(tag="api", untagged=True)
 
+    def test_list_tasks_date_range_filtering(self) -> None:
+        t1 = self.storage.add_task("Early task")
+        t2 = self.storage.add_task("Window task")
+        with self.storage._connect() as conn:
+            conn.execute(
+                "UPDATE tasks SET created_at = '2026-12-01T10:00:00+00:00' WHERE id = ?",
+                (t1.id,),
+            )
+            conn.execute(
+                "UPDATE tasks SET created_at = '2026-12-18T10:00:00+00:00' WHERE id = ?",
+                (t2.id,),
+            )
+
+        filtered = self.storage.list_tasks(since="2026-12-10", until="2026-12-20")
+        self.assertEqual([t.id for t in filtered], [t2.id])
+
+        with self.assertRaises(ValueError):
+            self.storage.list_tasks(since="2026-12-20", until="2026-12-10")
+
 
 if __name__ == "__main__":
     unittest.main()

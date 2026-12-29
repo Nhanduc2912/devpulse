@@ -96,6 +96,18 @@ class StorageNoteTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.list_notes(since="2026-12-20", until="2026-12-10")
 
+    def test_list_untagged_notes_and_validation(self) -> None:
+        self.storage.add_note("Tagged note", tags="arch")
+        plain = self.storage.add_note("Plain note")
+        cleared = self.storage.add_note("Cleared note", tags="temp")
+        self.storage.update_note(cleared.id, tags="")
+
+        untagged = self.storage.list_notes(untagged=True)
+        self.assertEqual([n.id for n in untagged], [cleared.id, plain.id])
+
+        with self.assertRaises(ValueError):
+            self.storage.list_notes(tag="arch", untagged=True)
+
 
 if __name__ == "__main__":
     unittest.main()
