@@ -93,6 +93,16 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("error", bad)
 
+        status, compare = self._request_json("/api/stats/compare?days=7")
+        self.assertEqual(status, 200)
+        self.assertEqual(compare["window_days"], 7)
+        compare_map = {m["metric"]: m for m in compare["metrics"]}
+        self.assertEqual(compare_map["tasks_completed"]["current"], 1)
+        self.assertEqual(compare_map["focus_minutes"]["current"], 30)
+
+        status, bad_compare = self._request_json("/api/stats/compare?days=0")
+        self.assertEqual(status, 400)
+
         status, focus_by_task = self._request_json("/api/stats/focus-by-task?days=7")
         self.assertEqual(status, 200)
         self.assertEqual(len(focus_by_task["items"]), 1)
@@ -210,6 +220,17 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual([t["title"] for t in untagged["tasks"]], ["Low priority cleanup"])
 
         status, conflict_tag = self._request_json("/api/tasks?tag=api&untagged=true")
+        self.assertEqual(status, 400)
+
+        status, ranged_tasks = self._request_json(
+            "/api/tasks?since=2020-01-01&until=2099-12-31"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(len(ranged_tasks["tasks"]), 2)
+
+        status, bad_task_range = self._request_json(
+            "/api/tasks?since=2026-12-30&until=2026-12-01"
+        )
         self.assertEqual(status, 400)
 
         status, bad_prio = self._request_json("/api/tasks?priority=urgent")
@@ -514,6 +535,15 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(len(notes_ranged["notes"]), 1)
 
+        untagged_note = self.storage.add_note("Untagged note", body="Plain")
+        status, untagged_notes = self._request_json("/api/notes?untagged=true")
+        self.assertEqual(status, 200)
+        self.assertEqual([n["title"] for n in untagged_notes["notes"]], ["Untagged note"])
+        self.storage.delete_note(untagged_note.id)
+
+        status, conflict_notes = self._request_json("/api/notes?tag=arch&untagged=true")
+        self.assertEqual(status, 400)
+
         status, bad_notes_range = self._request_json("/api/notes?since=bad-date")
         self.assertEqual(status, 400)
 
@@ -560,6 +590,19 @@ class ServerApiTests(unittest.TestCase):
 
         status, bad_snip_range = self._request_json(
             "/api/snippets?since=2026-12-20&until=2026-12-10"
+        )
+        self.assertEqual(status, 400)
+
+        tagged_snip = self.storage.add_snippet(
+            "Tagged snip", language="python", code="x = 1", tags="util"
+        )
+        status, untagged_snips = self._request_json("/api/snippets?untagged=true")
+        self.assertEqual(status, 200)
+        self.assertEqual([s["title"] for s in untagged_snips["snippets"]], ["Hello"])
+        self.storage.delete_snippet(tagged_snip.id)
+
+        status, conflict_snips = self._request_json(
+            "/api/snippets?tag=util&untagged=true"
         )
         self.assertEqual(status, 400)
 

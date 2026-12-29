@@ -20,6 +20,7 @@ from devpulse.analytics import (
     compute_focus_by_task,
     compute_focus_overview,
     compute_habit_progress,
+    compute_period_comparison,
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
@@ -335,6 +336,16 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             )
             return True
 
+        if path == "/api/stats/compare":
+            days = self._parse_int_param(query, "days", 7)
+            self._send_json(
+                HTTPStatus.OK,
+                compute_period_comparison(
+                    self.storage, days=days, end_date=end_or_date
+                ).to_dict(),
+            )
+            return True
+
         if path == "/api/stats/focus-overview":
             days = self._optional_int_param(query, "days")
             overview = compute_focus_overview(
@@ -580,6 +591,8 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     as_of=self._first_param(query, "as_of"),
                     due_within=due_within,
                     untagged=self._parse_bool_param(query, "untagged", False),
+                    since=self._first_param(query, "since"),
+                    until=self._first_param(query, "until"),
                 )
                 self._send_json(
                     HTTPStatus.OK,
@@ -623,6 +636,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/notes":
                 notes = self.storage.list_notes(
                     tag=self._first_param(query, "tag"),
+                    untagged=self._parse_bool_param(query, "untagged", False),
                     search=self._first_param(query, "search"),
                     since=self._first_param(query, "since"),
                     until=self._first_param(query, "until"),
@@ -638,6 +652,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     language=self._first_param(query, "lang")
                     or self._first_param(query, "language"),
                     tag=self._first_param(query, "tag"),
+                    untagged=self._parse_bool_param(query, "untagged", False),
                     search=self._first_param(query, "search"),
                     since=self._first_param(query, "since"),
                     until=self._first_param(query, "until"),
