@@ -197,6 +197,18 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Error:", bad_tag_combo)
 
+        code, dated_tasks = self._run_cli(
+            "task", "list", "--since", "2020-01-01", "--until", "2099-12-31"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Untagged chore", dated_tasks)
+
+        code, bad_task_dates = self._run_cli(
+            "task", "list", "--since", "2026-12-20", "--until", "2026-12-10"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_task_dates)
+
     def test_task_add_invalid_due_returns_error(self) -> None:
         code, out = self._run_cli("task", "add", "Bad task", "--due", "invalid-date")
         self.assertEqual(code, 1)
@@ -320,6 +332,18 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Daily log", out)
 
+        self._run_cli("note", "add", "Plain memo", "--body", "No tags")
+        code, untagged_notes = self._run_cli("note", "list", "--untagged")
+        self.assertEqual(code, 0)
+        self.assertIn("Plain memo", untagged_notes)
+        self.assertNotIn("Daily log", untagged_notes)
+
+        code, bad_note_combo = self._run_cli(
+            "note", "list", "--tag", "journal", "--untagged"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_note_combo)
+
         code, out = self._run_cli("note", "search", "persistence")
         self.assertEqual(code, 0)
         self.assertIn("Daily log", out)
@@ -381,6 +405,16 @@ class CliTaskTests(unittest.TestCase):
         code, out = self._run_cli("snippet", "get", "1")
         self.assertEqual(code, 0)
         self.assertIn("json.loads(text)", out)
+
+        code, raw_out = self._run_cli("snippet", "get", "1", "--raw")
+        self.assertEqual(code, 0)
+        self.assertEqual(raw_out.strip(), "json.loads(text)")
+
+        self._run_cli("snippet", "add", "Plain bash", "--lang", "bash", "--code", "pwd")
+        code, untagged_snips = self._run_cli("snippet", "list", "--untagged")
+        self.assertEqual(code, 0)
+        self.assertIn("Plain bash", untagged_snips)
+        self.assertNotIn("Read JSON", untagged_snips)
 
         code, out = self._run_cli("snippet", "langs", "--table")
         self.assertEqual(code, 0)
@@ -679,6 +713,24 @@ class CliTaskTests(unittest.TestCase):
         code, bad_weekday = self._run_cli("stats", "weekdays", "--days", "0")
         self.assertEqual(code, 1)
         self.assertIn("Error:", bad_weekday)
+
+        code, compare_out = self._run_cli("stats", "compare", "--days", "7")
+        self.assertEqual(code, 0)
+        self.assertIn("Period Comparison (7d:", compare_out)
+        self.assertIn("Tasks completed:", compare_out)
+
+        code, compare_tbl = self._run_cli("stats", "compare", "--days", "7", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Metric", compare_tbl)
+        self.assertIn("Delta", compare_tbl)
+
+        code, compare_csv = self._run_cli("stats", "compare", "--format", "csv")
+        self.assertEqual(code, 0)
+        self.assertIn("metric,label,current,previous,delta,change_pct", compare_csv)
+
+        code, bad_compare = self._run_cli("stats", "compare", "--days", "0")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_compare)
 
     def test_export_cli_workflow(self) -> None:
         self._run_cli("task", "add", "Exportable task", "--priority", "high")

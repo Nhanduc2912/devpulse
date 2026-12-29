@@ -19,6 +19,7 @@ from devpulse.analytics import (
     compute_focus_by_task,
     compute_focus_overview,
     compute_habit_progress,
+    compute_period_comparison,
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
@@ -34,6 +35,7 @@ from devpulse.export import (
     export_focus_overview,
     export_focus_summary,
     export_habit_progress,
+    export_period_comparison,
     export_priority_breakdown,
     export_snapshot,
     export_standup_report,
@@ -131,6 +133,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Show only tasks without tags.",
     )
+    _add_date_range_options(list_cmd, "tasks created")
     _add_table_option(list_cmd, "Render tasks as an aligned table.")
 
     done_cmd = task_sub.add_parser("done", help="Mark a task as completed.")
@@ -294,6 +297,11 @@ def build_parser() -> argparse.ArgumentParser:
     note_list = note_sub.add_parser("list", help="List notes.")
     note_list.add_argument("--tag", default=None, help="Filter notes by tag.")
     note_list.add_argument(
+        "--untagged",
+        action="store_true",
+        help="Show only notes without tags.",
+    )
+    note_list.add_argument(
         "--search",
         default=None,
         help="Search notes by title, body, or tags.",
@@ -334,12 +342,22 @@ def build_parser() -> argparse.ArgumentParser:
     snippet_list = snippet_sub.add_parser("list", help="List saved snippets.")
     snippet_list.add_argument("--lang", default=None, help="Filter by language.")
     snippet_list.add_argument("--tag", default=None, help="Filter by tag.")
+    snippet_list.add_argument(
+        "--untagged",
+        action="store_true",
+        help="Show only snippets without tags.",
+    )
     snippet_list.add_argument("--search", default=None, help="Search title, code, or tags.")
     _add_date_range_options(snippet_list, "snippets created")
     _add_table_option(snippet_list, "Render snippets as an aligned table.")
 
     snippet_get = snippet_sub.add_parser("get", help="Print a saved snippet.")
     snippet_get.add_argument("snippet_id", type=int, help="Numeric snippet ID.")
+    snippet_get.add_argument(
+        "--raw",
+        action="store_true",
+        help="Print only the raw snippet code without metadata header.",
+    )
 
     snippet_edit = snippet_sub.add_parser("edit", help="Edit a saved snippet.")
     snippet_edit.add_argument("snippet_id", type=int, help="Numeric snippet ID.")
@@ -537,6 +555,23 @@ def build_parser() -> argparse.ArgumentParser:
         "Show productivity breakdown by day of week.",
         days_help="Number of days in weekday window (1-365, default: 30).",
         table_help="Render weekday breakdown as an aligned table.",
+    )
+
+    stats_compare = stats_sub.add_parser(
+        "compare", help="Compare current N-day productivity against the prior N days."
+    )
+    stats_compare.add_argument(
+        "--days",
+        type=int,
+        default=7,
+        help="Number of days per comparison window (1-90, default: 7).",
+    )
+    _add_end_date_option(stats_compare)
+    _add_table_option(stats_compare, "Render period comparison as an aligned table.")
+    _add_export_options(
+        stats_compare,
+        format_help="Optional structured export format (json, csv, md).",
+        output_help="Optional output file path (used with --format).",
     )
 
     stats_export = stats_sub.add_parser("export", help="Export daily, weekly, or trend stats.")
@@ -874,6 +909,8 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
                 overdue=args.overdue,
                 due_within=args.due_soon,
                 untagged=args.untagged,
+                since=args.since,
+                until=args.until,
             )
         except ValueError as exc:
             print(f"Error: {exc}")
@@ -1158,6 +1195,7 @@ def _handle_note(args: argparse.Namespace, storage: Storage) -> int:
             notes = storage.list_notes(
                 tag=args.tag,
                 search=args.search,
+                untagged=args.untagged,
                 since=args.since,
                 until=args.until,
             )
@@ -1232,6 +1270,7 @@ def _handle_snippet(args: argparse.Namespace, storage: Storage) -> int:
                 language=args.lang,
                 tag=args.tag,
                 search=args.search,
+                untagged=args.untagged,
                 since=args.since,
                 until=args.until,
             )
@@ -1259,6 +1298,9 @@ def _handle_snippet(args: argparse.Namespace, storage: Storage) -> int:
         if snippet is None:
             print(f"Snippet #{args.snippet_id} not found.")
             return 1
+        if args.raw:
+            print(snippet.code)
+            return 0
         tag_str = f"Tags: {', '.join(snippet.tags)}\n" if snippet.tags else ""
         print(f"# {snippet.title} ({snippet.language})\n{tag_str}{snippet.code}")
         return 0
@@ -1776,6 +1818,56 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
                 f"{item.habit_checkins} habits"
             ),
         )
+    if args.stats_action == "compare":
+        try:
+            comp = compute_period_comparison(
+                storage, days=args.days, end_date=args.end_date
+            )
+            if args.format is not None:
+                output_path = Path(args.output) if args.output else None
+                content = export_period_comparison(
+                    comp, fmt=args.format, output_path=output_path
+                )
+                return _emit_export_result(
+                    content, args.format, "period comparison", output_path
+                )
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        print(
+            f"Period Comparison ({comp.window_days}d: "
+            f"{comp.current_start}..{comp.current_end} vs "
+            f"{comp.previous_start}..{comp.previous_end})"
+        )
+        if args.table:
+            rows = [
+                [
+                    item.label,
+                    item.current,
+                    item.previous,
+                    f"+{item.delta}" if item.delta > 0 else str(item.delta),
+                    (
+                        f"{'+' if item.change_pct > 0 else ''}{item.change_pct}%"
+                        if item.change_pct is not None
+                        else "-"
+                    ),
+                ]
+                for item in comp.metrics
+            ]
+            _print_table(["Metric", "Current", "Previous", "Delta", "Change"], rows)
+            return 0
+        for item in comp.metrics:
+            delta_str = f"+{item.delta}" if item.delta > 0 else str(item.delta)
+            pct_str = (
+                f", {'+' if item.change_pct > 0 else ''}{item.change_pct}%"
+                if item.change_pct is not None
+                else ""
+            )
+            print(
+                f"  {item.label}: {item.current} "
+                f"(prev {item.previous}, {delta_str}{pct_str})"
+            )
+        return 0
     if args.stats_action == "export":
         try:
             if args.period == "daily":
