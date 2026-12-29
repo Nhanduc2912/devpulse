@@ -741,6 +741,9 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn('id="standup-dialog"', html)
             self.assertIn('id="session-search"', html)
             self.assertIn('id="weekday-breakdown-list"', html)
+            self.assertIn('id="period-comparison-list"', html)
+            self.assertIn('id="task-since-filter"', html)
+            self.assertIn('id="task-until-filter"', html)
 
         with urlopen(f"{self.base_url}/static/styles.css", timeout=5) as resp:
             self.assertEqual(resp.status, 200)
@@ -796,6 +799,7 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn("/api/tags/remove", js)
             self.assertIn("/api/standup", js)
             self.assertIn("/api/stats/weekdays", js)
+            self.assertIn("/api/stats/compare", js)
             self.assertIn("session-search", js)
             self.assertIn("__untagged__", js)
 

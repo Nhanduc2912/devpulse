@@ -659,6 +659,8 @@ async function loadTasks() {
   const tag = $("task-tag-filter") ? $("task-tag-filter").value : "";
   const search = $("task-search").value.trim();
   const sort = $("task-sort").value;
+  const since = $("task-since-filter") ? $("task-since-filter").value : "";
+  const until = $("task-until-filter") ? $("task-until-filter").value : "";
   if (status === "overdue") {
     params.set("overdue", "true");
   } else if (status === "due_soon") {
@@ -674,6 +676,8 @@ async function loadTasks() {
   }
   if (search) params.set("search", search);
   if (sort) params.set("sort", sort);
+  if (since) params.set("since", since);
+  if (until) params.set("until", until);
   const query = params.toString();
   const data = await apiRequest(`/api/tasks${query ? `?${query}` : ""}`);
   renderTasks(data.tasks || []);
@@ -713,12 +717,20 @@ async function loadVault() {
   const tag = $("vault-tag-filter") ? $("vault-tag-filter").value : "";
   const noteParams = new URLSearchParams();
   if (search) noteParams.set("search", search);
-  if (tag) noteParams.set("tag", tag);
+  if (tag === "__untagged__") {
+    noteParams.set("untagged", "true");
+  } else if (tag) {
+    noteParams.set("tag", tag);
+  }
   const noteQuery = noteParams.toString();
   const snipParams = new URLSearchParams();
   if (search) snipParams.set("search", search);
   if (lang) snipParams.set("lang", lang);
-  if (tag) snipParams.set("tag", tag);
+  if (tag === "__untagged__") {
+    snipParams.set("untagged", "true");
+  } else if (tag) {
+    snipParams.set("tag", tag);
+  }
   const snipQuery = snipParams.toString();
   const [notesData, snippetsData] = await Promise.all([
     apiRequest(`/api/notes${noteQuery ? `?${noteQuery}` : ""}`),
@@ -742,7 +754,8 @@ function populateTagFilters(tags) {
     "All tags",
     tags,
     (entry) => entry.tag,
-    (entry) => `${entry.tag} (${entry.count})`
+    (entry) => `${entry.tag} (${entry.count})`,
+    [{ value: "__untagged__", label: "Untagged" }]
   );
 }
 
@@ -880,11 +893,38 @@ function renderWeekdayInsights(weekdays) {
   weekdayList.replaceChildren(...rows);
 }
 
-function renderInsights(priorities, tagFocus, tagActivity = [], weekdays = []) {
+function renderPeriodComparison(comparison) {
+  const compList = $("period-comparison-list");
+  if (!compList) return;
+  const metrics = (comparison && comparison.metrics) || [];
+  if (metrics.length === 0) {
+    renderEmptyState(compList, "No comparison data available.");
+    return;
+  }
+  const rows = metrics.map((item) => {
+    const li = el("li", "item-row");
+    const main = el("div", "item-main");
+    const deltaSign = item.delta > 0 ? `+${item.delta}` : String(item.delta);
+    const pctStr =
+      item.change_pct !== null && item.change_pct !== undefined
+        ? `, ${item.change_pct > 0 ? "+" : ""}${item.change_pct}%`
+        : "";
+    main.append(
+      el("p", "item-title", `${item.label}: ${item.current}`),
+      el("p", "item-meta", `prev ${item.previous} · ${deltaSign}${pctStr}`)
+    );
+    li.appendChild(main);
+    return li;
+  });
+  compList.replaceChildren(...rows);
+}
+
+function renderInsights(priorities, tagFocus, tagActivity = [], weekdays = [], comparison = null) {
   renderPriorityInsights(priorities);
   renderTagFocusInsights(tagFocus);
   renderTagActivityInsights(tagActivity);
   renderWeekdayInsights(weekdays);
+  renderPeriodComparison(comparison);
 }
 
 function renderWorkspaceSearchResults(data) {
@@ -947,6 +987,7 @@ async function refreshWorkspace() {
       tagActivityData,
       activityHeatmapData,
       weekdaysData,
+      compareData,
     ] = await Promise.all([
       apiRequest("/api/health"),
       apiRequest("/api/summary"),
@@ -961,6 +1002,7 @@ async function refreshWorkspace() {
       apiRequest("/api/stats/tags?days=30"),
       apiRequest("/api/stats/activity?days=30"),
       apiRequest("/api/stats/weekdays?days=30"),
+      apiRequest("/api/stats/compare?days=7"),
     ]);
     populateSnippetLanguages(langsData.languages || []);
     populateTagFilters(tagsData.tags || []);
@@ -975,7 +1017,8 @@ async function refreshWorkspace() {
       prioData.items || [],
       tagFocusData.items || [],
       tagActivityData.items || [],
-      weekdaysData.items || []
+      weekdaysData.items || [],
+      compareData
     );
     pill.textContent = `Connected v${health.version}`;
     pill.className = "status-pill ok";
@@ -1411,7 +1454,14 @@ function wireEvents() {
     }
   });
 
-  ["task-status-filter", "task-priority-filter", "task-tag-filter", "task-sort"].forEach((id) => {
+  [
+    "task-status-filter",
+    "task-priority-filter",
+    "task-tag-filter",
+    "task-sort",
+    "task-since-filter",
+    "task-until-filter",
+  ].forEach((id) => {
     $(id).addEventListener("change", () => loadTasks().catch((e) => setFeedback(e.message, true)));
   });
   $("task-search").addEventListener("input", () => {

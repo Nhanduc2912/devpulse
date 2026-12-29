@@ -214,6 +214,14 @@
                 <option value="due">Due date</option>
               </select>
             </div>
+            <div class="field">
+              <label for="task-since-filter">Since</label>
+              <input id="task-since-filter" name="since" type="date">
+            </div>
+            <div class="field">
+              <label for="task-until-filter">Until</label>
+              <input id="task-until-filter" name="until" type="date">
+            </div>
           </form>
         </search>
 
@@ -420,6 +428,10 @@
         <div class="vault-col">
           <h3>Weekday Activity (30d)</h3>
           <ul id="weekday-breakdown-list" class="compact-list"></ul>
+        </div>
+        <div class="vault-col">
+          <h3>Period Comparison (7d)</h3>
+          <ul id="period-comparison-list" class="compact-list"></ul>
         </div>
       </div>
     </section>
