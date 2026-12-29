@@ -270,9 +270,13 @@ class Storage:
         *,
         exact_filters: Iterable[tuple[str, object]] = (),
         tag: str | None = None,
+        untagged: bool = False,
         search: str | None = None,
         search_columns: tuple[str, ...] = (),
     ) -> tuple[str, tuple[object, ...]]:
+        if untagged and tag is not None and tag.strip():
+            raise ValueError("Cannot combine tag and untagged filters.")
+
         conditions: list[str] = []
         params: list[object] = []
 
@@ -280,7 +284,10 @@ class Storage:
             conditions.append(expr)
             params.append(value)
 
-        if tag is not None and tag.strip():
+        if untagged:
+            conditions.append("tags = ?")
+            params.append("")
+        elif tag is not None and tag.strip():
             conditions.append("(',' || tags || ',') LIKE ?")
             params.append(f"%,{tag.strip().lower()},%")
 
@@ -451,8 +458,6 @@ class Storage:
         }
         if sort_by not in order_clauses:
             raise ValueError(f"Invalid sort order: {sort_by}")
-        if untagged and tag is not None and tag.strip():
-            raise ValueError("Cannot combine tag and untagged filters.")
         if overdue and due_within is not None:
             raise ValueError("Cannot combine overdue and due_within filters.")
         if due_within is not None and (
@@ -465,8 +470,6 @@ class Storage:
             exact_filters.append(("status = ?", status))
         if priority is not None:
             exact_filters.append(("priority = ?", self._validate_priority(priority)))
-        if untagged:
-            exact_filters.append(("tags = ?", ""))
         if overdue or due_within is not None:
             ref_date = self.resolve_date(as_of, field_name="date")
             ref_day = ref_date.isoformat()
@@ -484,6 +487,7 @@ class Storage:
             order_clauses[sort_by],
             exact_filters=exact_filters,
             tag=tag,
+            untagged=untagged,
             search=search,
             search_columns=("title", "tags"),
         )
