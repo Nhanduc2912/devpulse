@@ -995,6 +995,131 @@ class DevPulseIntegrationTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=2)
 
+    def test_period_comparison_task_date_range_vault_untagged_and_raw_snippet_round_trip(
+        self,
+    ) -> None:
+        self.assertEqual(self._run("task", "add", "Early task", "--tags", "api")[0], 0)
+        self.assertEqual(self._run("task", "add", "Recent task")[0], 0)
+        storage = Storage(Config.from_env().db_path)
+        with storage._connect() as conn:
+            conn.execute(
+                "UPDATE tasks SET created_at = '2026-12-01T09:00:00+00:00' WHERE id = 1"
+            )
+
+        self.assertEqual(
+            self._run(
+                "timer", "log", "Prev sprint", "--minutes", "20", "--date", "2026-12-10"
+            )[0],
+            0,
+        )
+        self.assertEqual(
+            self._run(
+                "timer", "log", "Curr sprint", "--minutes", "45", "--date", "2026-12-17"
+            )[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("note", "add", "Tagged note", "--tags", "arch")[0], 0
+        )
+        self.assertEqual(
+            self._run("note", "add", "Untagged note", "--body", "Plain journal")[0], 0
+        )
+        self.assertEqual(
+            self._run(
+                "snippet",
+                "add",
+                "Tagged snip",
+                "--lang",
+                "python",
+                "--code",
+                "x = 1",
+                "--tags",
+                "py",
+            )[0],
+            0,
+        )
+        self.assertEqual(
+            self._run(
+                "snippet",
+                "add",
+                "Raw helper",
+                "--lang",
+                "python",
+                "--code",
+                "print(42)",
+            )[0],
+            0,
+        )
+
+        code, ranged_tasks = self._run(
+            "task", "list", "--since", "2026-12-01", "--until", "2026-12-02"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Early task", ranged_tasks)
+        self.assertNotIn("Recent task", ranged_tasks)
+
+        code, untagged_notes = self._run("note", "list", "--untagged")
+        self.assertEqual(code, 0)
+        self.assertIn("Untagged note", untagged_notes)
+        self.assertNotIn("Tagged note", untagged_notes)
+
+        code, untagged_snips = self._run("snippet", "list", "--untagged")
+        self.assertEqual(code, 0)
+        self.assertIn("Raw helper", untagged_snips)
+        self.assertNotIn("Tagged snip", untagged_snips)
+
+        code, raw_snip = self._run("snippet", "get", "2", "--raw")
+        self.assertEqual(code, 0)
+        self.assertEqual(raw_snip.strip(), "print(42)")
+
+        code, compare_json = self._run(
+            "stats",
+            "compare",
+            "--days",
+            "7",
+            "--end-date",
+            "2026-12-18",
+            "--format",
+            "json",
+        )
+        self.assertEqual(code, 0)
+        compare_payload = json.loads(compare_json)
+        metrics = {m["metric"]: m for m in compare_payload["metrics"]}
+        self.assertEqual(metrics["focus_minutes"]["current"], 45)
+        self.assertEqual(metrics["focus_minutes"]["previous"], 20)
+        self.assertEqual(metrics["focus_minutes"]["delta"], 25)
+        self.assertEqual(metrics["focus_minutes"]["change_pct"], 125.0)
+
+        server = create_server(storage, host="127.0.0.1", port=0, quiet=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with urlopen(
+                f"{base}/api/tasks?since=2026-12-01&until=2026-12-02", timeout=5
+            ) as resp:
+                api_tasks = json.loads(resp.read().decode("utf-8"))["tasks"]
+                self.assertEqual([t["title"] for t in api_tasks], ["Early task"])
+
+            with urlopen(f"{base}/api/notes?untagged=true", timeout=5) as resp:
+                api_notes = json.loads(resp.read().decode("utf-8"))["notes"]
+                self.assertEqual([n["title"] for n in api_notes], ["Untagged note"])
+
+            with urlopen(f"{base}/api/snippets?untagged=true", timeout=5) as resp:
+                api_snips = json.loads(resp.read().decode("utf-8"))["snippets"]
+                self.assertEqual([s["title"] for s in api_snips], ["Raw helper"])
+
+            with urlopen(
+                f"{base}/api/stats/compare?days=7&end_date=2026-12-18", timeout=5
+            ) as resp:
+                api_compare = json.loads(resp.read().decode("utf-8"))
+                api_metrics = {m["metric"]: m for m in api_compare["metrics"]}
+                self.assertEqual(api_metrics["focus_minutes"]["delta"], 25)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
 
 if __name__ == "__main__":
     unittest.main()
