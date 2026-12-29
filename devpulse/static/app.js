@@ -652,6 +652,23 @@ async function loadTrends() {
   renderTrendChart(trends);
 }
 
+function appendTagFilterParams(params, tag) {
+  if (tag === "__untagged__") {
+    params.set("untagged", "true");
+  } else if (tag) {
+    params.set("tag", tag);
+  }
+}
+
+function buildQueryPath(basePath, params) {
+  const query = params.toString();
+  return query ? `${basePath}?${query}` : basePath;
+}
+
+function formatSignedDelta(value, suffix = "") {
+  return `${value > 0 ? "+" : ""}${value}${suffix}`;
+}
+
 async function loadTasks() {
   const params = new URLSearchParams();
   const status = $("task-status-filter").value;
@@ -669,17 +686,12 @@ async function loadTasks() {
     params.set("status", status);
   }
   if (priority) params.set("priority", priority);
-  if (tag === "__untagged__") {
-    params.set("untagged", "true");
-  } else if (tag) {
-    params.set("tag", tag);
-  }
+  appendTagFilterParams(params, tag);
   if (search) params.set("search", search);
   if (sort) params.set("sort", sort);
   if (since) params.set("since", since);
   if (until) params.set("until", until);
-  const query = params.toString();
-  const data = await apiRequest(`/api/tasks${query ? `?${query}` : ""}`);
+  const data = await apiRequest(buildQueryPath("/api/tasks", params));
   renderTasks(data.tasks || []);
 }
 
@@ -717,46 +729,29 @@ async function loadVault() {
   const tag = $("vault-tag-filter") ? $("vault-tag-filter").value : "";
   const noteParams = new URLSearchParams();
   if (search) noteParams.set("search", search);
-  if (tag === "__untagged__") {
-    noteParams.set("untagged", "true");
-  } else if (tag) {
-    noteParams.set("tag", tag);
-  }
-  const noteQuery = noteParams.toString();
-  const snipParams = new URLSearchParams();
-  if (search) snipParams.set("search", search);
+  appendTagFilterParams(noteParams, tag);
+  const snipParams = new URLSearchParams(noteParams);
   if (lang) snipParams.set("lang", lang);
-  if (tag === "__untagged__") {
-    snipParams.set("untagged", "true");
-  } else if (tag) {
-    snipParams.set("tag", tag);
-  }
-  const snipQuery = snipParams.toString();
   const [notesData, snippetsData] = await Promise.all([
-    apiRequest(`/api/notes${noteQuery ? `?${noteQuery}` : ""}`),
-    apiRequest(`/api/snippets${snipQuery ? `?${snipQuery}` : ""}`),
+    apiRequest(buildQueryPath("/api/notes", noteParams)),
+    apiRequest(buildQueryPath("/api/snippets", snipParams)),
   ]);
   renderNotes(notesData.notes || []);
   renderSnippets(snippetsData.snippets || []);
 }
 
 function populateTagFilters(tags) {
-  populateSelectOptions(
-    $("task-tag-filter"),
-    "All tags",
-    tags,
-    (entry) => entry.tag,
-    (entry) => `${entry.tag} (${entry.count})`,
-    [{ value: "__untagged__", label: "Untagged" }]
-  );
-  populateSelectOptions(
-    $("vault-tag-filter"),
-    "All tags",
-    tags,
-    (entry) => entry.tag,
-    (entry) => `${entry.tag} (${entry.count})`,
-    [{ value: "__untagged__", label: "Untagged" }]
-  );
+  const untaggedOption = [{ value: "__untagged__", label: "Untagged" }];
+  [$("task-tag-filter"), $("vault-tag-filter")].forEach((select) => {
+    populateSelectOptions(
+      select,
+      "All tags",
+      tags,
+      (entry) => entry.tag,
+      (entry) => `${entry.tag} (${entry.count})`,
+      untaggedOption
+    );
+  });
 }
 
 function populateSnippetLanguages(languages) {
@@ -904,10 +899,10 @@ function renderPeriodComparison(comparison) {
   const rows = metrics.map((item) => {
     const li = el("li", "item-row");
     const main = el("div", "item-main");
-    const deltaSign = item.delta > 0 ? `+${item.delta}` : String(item.delta);
+    const deltaSign = formatSignedDelta(item.delta);
     const pctStr =
       item.change_pct !== null && item.change_pct !== undefined
-        ? `, ${item.change_pct > 0 ? "+" : ""}${item.change_pct}%`
+        ? `, ${formatSignedDelta(item.change_pct, "%")}`
         : "";
     main.append(
       el("p", "item-title", `${item.label}: ${item.current}`),
