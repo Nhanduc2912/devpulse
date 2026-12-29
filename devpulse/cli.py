@@ -99,16 +99,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Filter tasks by priority.",
     )
     list_cmd.add_argument(
-        "--tag",
-        default=None,
-        help="Filter tasks by tag.",
-    )
-    list_cmd.add_argument(
-        "--search",
-        default=None,
-        help="Search tasks by title or tag.",
-    )
-    list_cmd.add_argument(
         "--sort",
         choices=["newest", "priority", "due"],
         default="newest",
@@ -128,13 +118,13 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="DAYS",
         help="Show open tasks due within DAYS (default: 7).",
     )
-    list_cmd.add_argument(
-        "--untagged",
-        action="store_true",
-        help="Show only tasks without tags.",
+    _add_tagged_list_options(
+        list_cmd,
+        entity="tasks",
+        search_help="Search tasks by title or tag.",
+        date_label="tasks created",
+        table_help="Render tasks as an aligned table.",
     )
-    _add_date_range_options(list_cmd, "tasks created")
-    _add_table_option(list_cmd, "Render tasks as an aligned table.")
 
     done_cmd = task_sub.add_parser("done", help="Mark a task as completed.")
     done_cmd.add_argument("task_id", type=int, help="Numeric task ID.")
@@ -295,19 +285,13 @@ def build_parser() -> argparse.ArgumentParser:
     note_add.add_argument("--tags", default="", help="Comma-separated note tags.")
 
     note_list = note_sub.add_parser("list", help="List notes.")
-    note_list.add_argument("--tag", default=None, help="Filter notes by tag.")
-    note_list.add_argument(
-        "--untagged",
-        action="store_true",
-        help="Show only notes without tags.",
+    _add_tagged_list_options(
+        note_list,
+        entity="notes",
+        search_help="Search notes by title, body, or tags.",
+        date_label="notes created",
+        table_help="Render notes as an aligned table.",
     )
-    note_list.add_argument(
-        "--search",
-        default=None,
-        help="Search notes by title, body, or tags.",
-    )
-    _add_date_range_options(note_list, "notes created")
-    _add_table_option(note_list, "Render notes as an aligned table.")
 
     note_search = note_sub.add_parser("search", help="Search notes.")
     note_search.add_argument("query", help="Search query for note title, body, or tags.")
@@ -341,15 +325,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     snippet_list = snippet_sub.add_parser("list", help="List saved snippets.")
     snippet_list.add_argument("--lang", default=None, help="Filter by language.")
-    snippet_list.add_argument("--tag", default=None, help="Filter by tag.")
-    snippet_list.add_argument(
-        "--untagged",
-        action="store_true",
-        help="Show only snippets without tags.",
+    _add_tagged_list_options(
+        snippet_list,
+        entity="snippets",
+        search_help="Search title, code, or tags.",
+        date_label="snippets created",
+        table_help="Render snippets as an aligned table.",
     )
-    snippet_list.add_argument("--search", default=None, help="Search title, code, or tags.")
-    _add_date_range_options(snippet_list, "snippets created")
-    _add_table_option(snippet_list, "Render snippets as an aligned table.")
 
     snippet_get = snippet_sub.add_parser("get", help="Print a saved snippet.")
     snippet_get.add_argument("snippet_id", type=int, help="Numeric snippet ID.")
@@ -739,6 +721,25 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _add_tagged_list_options(
+    parser: argparse.ArgumentParser,
+    *,
+    entity: str,
+    search_help: str,
+    date_label: str,
+    table_help: str,
+) -> None:
+    parser.add_argument("--tag", default=None, help=f"Filter {entity} by tag.")
+    parser.add_argument(
+        "--untagged",
+        action="store_true",
+        help=f"Show only {entity} without tags.",
+    )
+    parser.add_argument("--search", default=None, help=search_help)
+    _add_date_range_options(parser, date_label)
+    _add_table_option(parser, table_help)
+
+
 def _add_date_range_options(
     parser: argparse.ArgumentParser, entity_label: str
 ) -> None:
@@ -819,6 +820,16 @@ def _add_windowed_stats_parser(
         output_help="Optional output file path (used with --format).",
     )
     return sub
+
+
+def _format_signed_delta(delta: int) -> str:
+    return f"+{delta}" if delta > 0 else str(delta)
+
+
+def _format_change_pct(pct: float | None, *, fallback: str = "-") -> str:
+    if pct is None:
+        return fallback
+    return f"{'+' if pct > 0 else ''}{pct}%"
 
 
 def _format_tags(tags: tuple[str, ...]) -> str:
@@ -1845,24 +1856,17 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
                     item.label,
                     item.current,
                     item.previous,
-                    f"+{item.delta}" if item.delta > 0 else str(item.delta),
-                    (
-                        f"{'+' if item.change_pct > 0 else ''}{item.change_pct}%"
-                        if item.change_pct is not None
-                        else "-"
-                    ),
+                    _format_signed_delta(item.delta),
+                    _format_change_pct(item.change_pct),
                 ]
                 for item in comp.metrics
             ]
             _print_table(["Metric", "Current", "Previous", "Delta", "Change"], rows)
             return 0
         for item in comp.metrics:
-            delta_str = f"+{item.delta}" if item.delta > 0 else str(item.delta)
-            pct_str = (
-                f", {'+' if item.change_pct > 0 else ''}{item.change_pct}%"
-                if item.change_pct is not None
-                else ""
-            )
+            delta_str = _format_signed_delta(item.delta)
+            pct = _format_change_pct(item.change_pct, fallback="")
+            pct_str = f", {pct}" if pct else ""
             print(
                 f"  {item.label}: {item.current} "
                 f"(prev {item.previous}, {delta_str}{pct_str})"
