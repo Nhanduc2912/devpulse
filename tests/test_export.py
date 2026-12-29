@@ -17,6 +17,7 @@ from devpulse.analytics import (
     compute_focus_by_task,
     compute_focus_overview,
     compute_habit_progress,
+    compute_period_comparison,
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
@@ -28,6 +29,7 @@ from devpulse.export import (
     export_focus_overview,
     export_focus_summary,
     export_habit_progress,
+    export_period_comparison,
     export_priority_breakdown,
     export_snapshot,
     export_standup_report,
@@ -317,6 +319,25 @@ class ExportTests(unittest.TestCase):
             export_weekday_breakdown(weekdays, fmt="xml")
         with self.assertRaises(ValueError):
             export_standup_report(report, fmt="yaml")
+
+    def test_export_period_comparison_formats(self) -> None:
+        comp = compute_period_comparison(self.storage, days=7, end_date="2026-12-18")
+        c_json = json.loads(export_period_comparison(comp, fmt="json"))
+        self.assertEqual(c_json["window_days"], 7)
+        self.assertEqual(len(c_json["metrics"]), 7)
+
+        c_csv = list(csv.reader(io.StringIO(export_period_comparison(comp, fmt="csv"))))
+        self.assertEqual(
+            c_csv[0], ["metric", "label", "current", "previous", "delta", "change_pct"]
+        )
+        self.assertEqual(len(c_csv), 8)
+
+        c_md = export_period_comparison(comp, fmt="md")
+        self.assertIn("# Period Comparison (7d:", c_md)
+        self.assertIn("Habit check-ins:", c_md)
+
+        with self.assertRaises(ValueError):
+            export_period_comparison(comp, fmt="xml")
 
 
 if __name__ == "__main__":

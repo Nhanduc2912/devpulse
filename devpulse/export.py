@@ -15,6 +15,7 @@ from devpulse.analytics import (
     DailyStats,
     FocusOverview,
     HabitProgress,
+    PeriodComparison,
     PriorityBreakdown,
     StandupReport,
     TagActivitySummary,
@@ -700,6 +701,52 @@ def export_standup_report(
             lines.extend(f"- {name}" for name in report.pending_habits)
         else:
             lines.append("- _All checked in_")
+        content = "\n".join(lines) + "\n"
+
+    return _write_if_requested(content, output_path)
+
+
+def export_period_comparison(
+    comparison: PeriodComparison,
+    fmt: str = "json",
+    output_path: Path | None = None,
+) -> str:
+    """Export period-over-period comparison metrics in json, csv, or md format."""
+    _validate_format(fmt)
+    if fmt == "json":
+        content = json.dumps(comparison.to_dict(), indent=2) + "\n"
+    elif fmt == "csv":
+        content = _rows_to_csv(
+            ["metric", "label", "current", "previous", "delta", "change_pct"],
+            [
+                [
+                    item.metric,
+                    item.label,
+                    item.current,
+                    item.previous,
+                    item.delta,
+                    item.change_pct if item.change_pct is not None else "",
+                ]
+                for item in comparison.metrics
+            ],
+        )
+    else:
+        lines = [
+            f"# Period Comparison ({comparison.window_days}d: "
+            f"{comparison.current_start}..{comparison.current_end} vs "
+            f"{comparison.previous_start}..{comparison.previous_end})",
+            "",
+        ]
+        for item in comparison.metrics:
+            delta_str = f"+{item.delta}" if item.delta > 0 else str(item.delta)
+            pct_str = (
+                f", {'+' if item.change_pct > 0 else ''}{item.change_pct}%"
+                if item.change_pct is not None
+                else ""
+            )
+            lines.append(
+                f"- {item.label}: {item.current} (prev {item.previous}, {delta_str}{pct_str})"
+            )
         content = "\n".join(lines) + "\n"
 
     return _write_if_requested(content, output_path)
