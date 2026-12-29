@@ -194,6 +194,22 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         raise ValueError(f"Query parameter '{key}' must be a boolean.")
 
     @staticmethod
+    def _extract_date_range(query: dict[str, list[str]]) -> dict[str, str | None]:
+        return {
+            "since": DevPulseRequestHandler._first_param(query, "since"),
+            "until": DevPulseRequestHandler._first_param(query, "until"),
+        }
+
+    @staticmethod
+    def _extract_tagged_filters(query: dict[str, list[str]]) -> dict[str, Any]:
+        return {
+            "tag": DevPulseRequestHandler._first_param(query, "tag"),
+            "untagged": DevPulseRequestHandler._parse_bool_param(query, "untagged", False),
+            "search": DevPulseRequestHandler._first_param(query, "search"),
+            **DevPulseRequestHandler._extract_date_range(query),
+        }
+
+    @staticmethod
     def _require_str(data: dict[str, Any], key: str) -> str:
         val = data.get(key)
         if not isinstance(val, str):
@@ -326,23 +342,16 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             )
             return True
 
-        if path == "/api/stats/trends":
-            days = self._parse_int_param(query, "days", 14)
+        dated_window_routes = {
+            "/api/stats/trends": (compute_trend_stats, 14),
+            "/api/stats/compare": (compute_period_comparison, 7),
+        }
+        if path in dated_window_routes:
+            fn, default_days = dated_window_routes[path]
+            days = self._parse_int_param(query, "days", default_days)
             self._send_json(
                 HTTPStatus.OK,
-                compute_trend_stats(
-                    self.storage, days=days, end_date=end_or_date
-                ).to_dict(),
-            )
-            return True
-
-        if path == "/api/stats/compare":
-            days = self._parse_int_param(query, "days", 7)
-            self._send_json(
-                HTTPStatus.OK,
-                compute_period_comparison(
-                    self.storage, days=days, end_date=end_or_date
-                ).to_dict(),
+                fn(self.storage, days=days, end_date=end_or_date).to_dict(),
             )
             return True
 
@@ -411,8 +420,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 logs = self.storage.list_habit_logs(
                     habit_id=habit_id,
                     limit=limit,
-                    since=self._first_param(query, "since"),
-                    until=self._first_param(query, "until"),
+                    **self._extract_date_range(query),
                 )
                 self._send_json(
                     HTTPStatus.OK,
@@ -584,15 +592,11 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 tasks = self.storage.list_tasks(
                     status=self._first_param(query, "status"),
                     priority=self._first_param(query, "priority"),
-                    tag=self._first_param(query, "tag"),
-                    search=self._first_param(query, "search"),
                     sort_by=self._first_param(query, "sort") or "newest",
                     overdue=self._parse_bool_param(query, "overdue", False),
                     as_of=self._first_param(query, "as_of"),
                     due_within=due_within,
-                    untagged=self._parse_bool_param(query, "untagged", False),
-                    since=self._first_param(query, "since"),
-                    until=self._first_param(query, "until"),
+                    **self._extract_tagged_filters(query),
                 )
                 self._send_json(
                     HTTPStatus.OK,
@@ -612,8 +616,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     status=status_filter,
                     task_id=task_id_filter,
                     search=self._first_param(query, "search"),
-                    since=self._first_param(query, "since"),
-                    until=self._first_param(query, "until"),
+                    **self._extract_date_range(query),
                 )
                 self._send_json(
                     HTTPStatus.OK,
@@ -634,13 +637,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/notes":
-                notes = self.storage.list_notes(
-                    tag=self._first_param(query, "tag"),
-                    untagged=self._parse_bool_param(query, "untagged", False),
-                    search=self._first_param(query, "search"),
-                    since=self._first_param(query, "since"),
-                    until=self._first_param(query, "until"),
-                )
+                notes = self.storage.list_notes(**self._extract_tagged_filters(query))
                 self._send_json(
                     HTTPStatus.OK,
                     {"notes": [asdict(note) for note in notes]},
@@ -651,11 +648,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 snippets = self.storage.list_snippets(
                     language=self._first_param(query, "lang")
                     or self._first_param(query, "language"),
-                    tag=self._first_param(query, "tag"),
-                    untagged=self._parse_bool_param(query, "untagged", False),
-                    search=self._first_param(query, "search"),
-                    since=self._first_param(query, "since"),
-                    until=self._first_param(query, "until"),
+                    **self._extract_tagged_filters(query),
                 )
                 self._send_json(
                     HTTPStatus.OK,
