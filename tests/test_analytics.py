@@ -17,6 +17,7 @@ from devpulse.analytics import (
     compute_focus_by_task,
     compute_focus_overview,
     compute_habit_progress,
+    compute_period_comparison,
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
@@ -356,6 +357,34 @@ class AnalyticsTests(unittest.TestCase):
         self.assertEqual([t["title"] for t in report.planned_tasks], ["Write tests"])
         self.assertEqual(report.pending_habits, ("Evening reading",))
         self.assertEqual(report.to_dict()["active_day_streak"], 5)
+
+    def test_compute_period_comparison(self) -> None:
+        self._seed_dated_records()
+        # Current 4d window: Dec 15..18; previous 4d window: Dec 11..14
+        comp = compute_period_comparison(self.storage, days=4, end_date="2026-12-18")
+        self.assertEqual(comp.window_days, 4)
+        self.assertEqual(comp.current_start, "2026-12-15")
+        self.assertEqual(comp.current_end, "2026-12-18")
+        self.assertEqual(comp.previous_start, "2026-12-11")
+        self.assertEqual(comp.previous_end, "2026-12-14")
+
+        by_metric = {item.metric: item for item in comp.metrics}
+        self.assertEqual(by_metric["tasks_completed"].current, 1)
+        self.assertEqual(by_metric["tasks_completed"].previous, 0)
+        self.assertEqual(by_metric["tasks_completed"].delta, 1)
+        self.assertIsNone(by_metric["tasks_completed"].change_pct)
+
+        # Dec 18 had 45m focus vs Dec 14 30m focus => +15m (+50.0%)
+        self.assertEqual(by_metric["focus_minutes"].current, 45)
+        self.assertEqual(by_metric["focus_minutes"].previous, 30)
+        self.assertEqual(by_metric["focus_minutes"].delta, 15)
+        self.assertEqual(by_metric["focus_minutes"].change_pct, 50.0)
+        self.assertEqual(comp.to_dict()["metrics"][1]["delta"], 15)
+
+        with self.assertRaises(ValueError):
+            compute_period_comparison(self.storage, days=0)
+        with self.assertRaises(ValueError):
+            compute_period_comparison(self.storage, days=91)
 
 
 if __name__ == "__main__":

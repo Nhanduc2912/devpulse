@@ -224,6 +224,40 @@ class StandupReport:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class PeriodMetricDelta:
+    """Current vs previous period value and delta for a productivity metric."""
+
+    metric: str
+    label: str
+    current: int
+    previous: int
+    delta: int
+    change_pct: float | None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize metric delta to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class PeriodComparison:
+    """Period-over-period comparison between two consecutive N-day windows."""
+
+    window_days: int
+    current_start: str
+    current_end: str
+    previous_start: str
+    previous_end: str
+    metrics: tuple[PeriodMetricDelta, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize period comparison to a JSON-compatible dictionary."""
+        payload = asdict(self)
+        payload["metrics"] = [item.to_dict() for item in self.metrics]
+        return payload
+
+
 def _series_to_dict(stats: WeeklyStats | TrendStats) -> dict[str, Any]:
     payload = asdict(stats)
     payload["days"] = [day.to_dict() for day in stats.days]
@@ -822,4 +856,57 @@ def build_standup_report(
         planned_tasks=planned,
         pending_habits=pending_habits,
         active_day_streak=compute_active_day_streak(storage, as_of=day_str),
+    )
+
+
+_COMPARISON_METRICS: tuple[tuple[str, str], ...] = (
+    ("tasks_completed", "Tasks completed"),
+    ("focus_minutes", "Focus minutes"),
+    ("focus_sessions", "Focus sessions"),
+    ("habit_checkins", "Habit check-ins"),
+    ("tasks_created", "Tasks created"),
+    ("notes_created", "Notes created"),
+    ("snippets_created", "Snippets created"),
+)
+
+
+def compute_period_comparison(
+    storage: Storage,
+    days: int = 7,
+    end_date: str | None = None,
+) -> PeriodComparison:
+    """Compare productivity metrics across the last N days vs the prior N days."""
+    if days < 1 or days > 90:
+        raise ValueError("Comparison window days must be between 1 and 90.")
+
+    cur_start, cur_end, cur_days = _collect_window(storage, days, end_date=end_date)
+    prev_end_date = (cur_start - timedelta(days=1)).isoformat()
+    prev_start, prev_end, prev_days = _collect_window(
+        storage, days, end_date=prev_end_date
+    )
+
+    cur_totals = _sum_daily_metrics(cur_days)
+    prev_totals = _sum_daily_metrics(prev_days)
+    metrics = tuple(
+        PeriodMetricDelta(
+            metric=key,
+            label=label,
+            current=cur_totals[key],
+            previous=prev_totals[key],
+            delta=cur_totals[key] - prev_totals[key],
+            change_pct=(
+                round(((cur_totals[key] - prev_totals[key]) / prev_totals[key]) * 100, 1)
+                if prev_totals[key] > 0
+                else None
+            ),
+        )
+        for key, label in _COMPARISON_METRICS
+    )
+    return PeriodComparison(
+        window_days=days,
+        current_start=cur_start.isoformat(),
+        current_end=cur_end.isoformat(),
+        previous_start=prev_start.isoformat(),
+        previous_end=prev_end.isoformat(),
+        metrics=metrics,
     )
