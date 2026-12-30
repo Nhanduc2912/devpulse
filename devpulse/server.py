@@ -181,6 +181,28 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         return DevPulseRequestHandler._parse_int_param(query, key, 0)
 
     @staticmethod
+    def _parse_positive_int_param(
+        query: dict[str, list[str]], key: str, default: int
+    ) -> int:
+        value = DevPulseRequestHandler._parse_int_param(query, key, default)
+        if value <= 0:
+            raise ValueError(f"Query parameter '{key}' must be positive.")
+        return value
+
+    @staticmethod
+    def _extract_task_filters(query: dict[str, list[str]]) -> dict[str, Any]:
+        return {
+            "status": DevPulseRequestHandler._first_param(query, "status"),
+            "priority": DevPulseRequestHandler._first_param(query, "priority"),
+            "sort_by": DevPulseRequestHandler._first_param(query, "sort") or "newest",
+            "overdue": DevPulseRequestHandler._parse_bool_param(query, "overdue", False),
+            "as_of": DevPulseRequestHandler._first_param(query, "as_of"),
+            "due_within": DevPulseRequestHandler._optional_int_param(query, "due_within"),
+            "no_due": DevPulseRequestHandler._parse_bool_param(query, "no_due", False),
+            **DevPulseRequestHandler._extract_tagged_filters(query),
+        }
+
+    @staticmethod
     def _parse_bool_param(
         query: dict[str, list[str]], key: str, default: bool = False
     ) -> bool:
@@ -427,7 +449,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 )
                 return True
             if action == "logs":
-                limit = self._parse_int_param(query, "limit", 30)
+                limit = self._parse_positive_int_param(query, "limit", 30)
                 logs = self.storage.list_habit_logs(
                     habit_id=habit_id,
                     limit=limit,
@@ -599,17 +621,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/tasks":
-                due_within = self._optional_int_param(query, "due_within")
-                tasks = self.storage.list_tasks(
-                    status=self._first_param(query, "status"),
-                    priority=self._first_param(query, "priority"),
-                    sort_by=self._first_param(query, "sort") or "newest",
-                    overdue=self._parse_bool_param(query, "overdue", False),
-                    as_of=self._first_param(query, "as_of"),
-                    due_within=due_within,
-                    no_due=self._parse_bool_param(query, "no_due", False),
-                    **self._extract_tagged_filters(query),
-                )
+                tasks = self.storage.list_tasks(**self._extract_task_filters(query))
                 self._send_json(
                     HTTPStatus.OK,
                     {"tasks": [asdict(task) for task in tasks]},
@@ -617,16 +629,12 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/timer":
-                limit = self._parse_int_param(query, "limit", 20)
-                if limit <= 0:
-                    raise ValueError("Query parameter 'limit' must be positive.")
-                status_filter = self._first_param(query, "status")
-                task_id_filter = self._optional_int_param(query, "task_id")
+                limit = self._parse_positive_int_param(query, "limit", 20)
                 active = self.storage.get_active_session()
                 sessions = self.storage.list_sessions(
                     limit=limit,
-                    status=status_filter,
-                    task_id=task_id_filter,
+                    status=self._first_param(query, "status"),
+                    task_id=self._optional_int_param(query, "task_id"),
                     unlinked=self._parse_bool_param(query, "unlinked", False),
                     search=self._first_param(query, "search"),
                     **self._extract_date_range(query),
