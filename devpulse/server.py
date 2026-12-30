@@ -15,6 +15,7 @@ from devpulse.analytics import (
     build_dashboard_summary,
     build_standup_report,
     compute_activity_heatmap,
+    compute_backlog_health,
     compute_daily_stats,
     compute_focus_by_tag,
     compute_focus_by_task,
@@ -402,6 +403,16 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             )
             return True
 
+        if path == "/api/stats/backlog":
+            stale_days = self._parse_int_param(query, "stale_days", 14)
+            self._send_json(
+                HTTPStatus.OK,
+                compute_backlog_health(
+                    self.storage, stale_days=stale_days, as_of=as_of_or_date
+                ).to_dict(),
+            )
+            return True
+
         return False
 
     def _handle_single_resource_get(
@@ -596,6 +607,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     overdue=self._parse_bool_param(query, "overdue", False),
                     as_of=self._first_param(query, "as_of"),
                     due_within=due_within,
+                    no_due=self._parse_bool_param(query, "no_due", False),
                     **self._extract_tagged_filters(query),
                 )
                 self._send_json(
@@ -615,6 +627,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     limit=limit,
                     status=status_filter,
                     task_id=task_id_filter,
+                    unlinked=self._parse_bool_param(query, "unlinked", False),
                     search=self._first_param(query, "search"),
                     **self._extract_date_range(query),
                 )
@@ -693,8 +706,9 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/tasks/clear-done":
-                self._drain_request_body()
-                deleted = self.storage.clear_completed_tasks()
+                data = self._read_json_body()
+                before = self._optional_str(data, "before")
+                deleted = self.storage.clear_completed_tasks(before=before)
                 self._send_json(HTTPStatus.OK, {"deleted": deleted})
                 return
 

@@ -184,6 +184,15 @@ class ServerApiTests(unittest.TestCase):
         status, bad_standup = self._request_json("/api/standup?date=bad-date")
         self.assertEqual(status, 400)
 
+        status, backlog = self._request_json("/api/stats/backlog?stale_days=7")
+        self.assertEqual(status, 200)
+        self.assertEqual(backlog["stale_days"], 7)
+        self.assertEqual(backlog["done_tasks"], 1)
+        self.assertEqual(backlog["open_tasks"], 1)
+
+        status, bad_backlog = self._request_json("/api/stats/backlog?stale_days=0")
+        self.assertEqual(status, 400)
+
     def test_task_crud_and_filtering_endpoints(self) -> None:
         status, created = self._request_json(
             "/api/tasks",
@@ -218,6 +227,13 @@ class ServerApiTests(unittest.TestCase):
         status, untagged = self._request_json("/api/tasks?untagged=true")
         self.assertEqual(status, 200)
         self.assertEqual([t["title"] for t in untagged["tasks"]], ["Low priority cleanup"])
+
+        status, no_due = self._request_json("/api/tasks?no_due=true&sort=oldest")
+        self.assertEqual(status, 200)
+        self.assertEqual([t["title"] for t in no_due["tasks"]], ["Low priority cleanup"])
+
+        status, conflict_no_due = self._request_json("/api/tasks?no_due=true&overdue=true")
+        self.assertEqual(status, 400)
 
         status, conflict_tag = self._request_json("/api/tasks?tag=api&untagged=true")
         self.assertEqual(status, 400)
@@ -312,6 +328,19 @@ class ServerApiTests(unittest.TestCase):
         status, cleared = self._request_json("/api/tasks/clear-done", method="POST")
         self.assertEqual(status, 200)
         self.assertEqual(cleared["deleted"], 1)
+
+        done_t2 = self.storage.add_task("Cutoff done")
+        self.storage.complete_task(done_t2.id)
+        status, kept = self._request_json(
+            "/api/tasks/clear-done", method="POST", body={"before": "2000-01-01"}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(kept["deleted"], 0)
+        status, bad_cutoff = self._request_json(
+            "/api/tasks/clear-done", method="POST", body={"before": "bad-date"}
+        )
+        self.assertEqual(status, 400)
+        self.storage.delete_task(done_t2.id)
         self.assertEqual(
             [t.title for t in self.storage.list_tasks()],
             ["Keep open", "Low priority cleanup"],
@@ -347,6 +376,21 @@ class ServerApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 201)
         self.assertEqual(logged["session"]["duration_minutes"], 10)
+
+        linked_task = self.storage.add_task("Linked timer task")
+        linked_sprint = self.storage.log_session(
+            "Linked sprint", duration_minutes=15, task_id=linked_task.id
+        )
+        status, unlinked_timer = self._request_json("/api/timer?unlinked=true")
+        self.assertEqual(status, 200)
+        self.assertTrue(all(s["task_id"] is None for s in unlinked_timer["sessions"]))
+        self.assertEqual(len(unlinked_timer["sessions"]), 2)
+        status, conflict_timer = self._request_json(
+            f"/api/timer?task_id={linked_task.id}&unlinked=true"
+        )
+        self.assertEqual(status, 400)
+        self.storage.delete_session(linked_sprint.id)
+        self.storage.delete_task(linked_task.id)
 
         status, stop_none = self._request_json("/api/timer/stop", method="POST", body={})
         self.assertEqual(status, 404)
