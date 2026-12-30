@@ -502,26 +502,17 @@ def build_parser() -> argparse.ArgumentParser:
         output_help="Optional output file path (used with --format).",
     )
 
-    stats_priorities = stats_sub.add_parser(
-        "priorities", help="Show open, done, and overdue task counts by priority."
+    _add_as_of_stats_parser(
+        stats_sub,
+        "priorities",
+        "Show open, done, and overdue task counts by priority.",
+        table_help="Render priority breakdown as an aligned table.",
     )
-    _add_as_of_option(stats_priorities)
-    _add_table_option(stats_priorities, "Render priority breakdown as an aligned table.")
-    _add_export_options(
-        stats_priorities,
-        format_help="Optional structured export format (json, csv, md).",
-        output_help="Optional output file path (used with --format).",
-    )
-
-    stats_habits = stats_sub.add_parser(
-        "habits", help="Show weekly goal progress for tracked habits."
-    )
-    _add_as_of_option(stats_habits)
-    _add_table_option(stats_habits, "Render habit progress as an aligned table.")
-    _add_export_options(
-        stats_habits,
-        format_help="Optional structured export format (json, csv, md).",
-        output_help="Optional output file path (used with --format).",
+    _add_as_of_stats_parser(
+        stats_sub,
+        "habits",
+        "Show weekly goal progress for tracked habits.",
+        table_help="Render habit progress as an aligned table.",
     )
 
     stats_tags = stats_sub.add_parser(
@@ -573,21 +564,17 @@ def build_parser() -> argparse.ArgumentParser:
         output_help="Optional output file path (used with --format).",
     )
 
-    stats_backlog = stats_sub.add_parser(
-        "backlog", help="Show task backlog health and lead-time metrics."
+    stats_backlog = _add_as_of_stats_parser(
+        stats_sub,
+        "backlog",
+        "Show task backlog health and lead-time metrics.",
+        table_help="Render backlog health as an aligned table.",
     )
     stats_backlog.add_argument(
         "--stale-days",
         type=int,
         default=14,
         help="Age threshold in days for stale open tasks (1-365, default: 14).",
-    )
-    _add_as_of_option(stats_backlog)
-    _add_table_option(stats_backlog, "Render backlog health as an aligned table.")
-    _add_export_options(
-        stats_backlog,
-        format_help="Optional structured export format (json, csv, md).",
-        output_help="Optional output file path (used with --format).",
     )
 
     stats_export = stats_sub.add_parser("export", help="Export daily, weekly, or trend stats.")
@@ -836,6 +823,24 @@ def _add_export_options(
     )
 
 
+def _add_as_of_stats_parser(
+    stats_sub: argparse._SubParsersAction[argparse.ArgumentParser],
+    name: str,
+    help_text: str,
+    *,
+    table_help: str,
+) -> argparse.ArgumentParser:
+    sub = stats_sub.add_parser(name, help=help_text)
+    _add_as_of_option(sub)
+    _add_table_option(sub, table_help)
+    _add_export_options(
+        sub,
+        format_help="Optional structured export format (json, csv, md).",
+        output_help="Optional output file path (used with --format).",
+    )
+    return sub
+
+
 def _add_windowed_stats_parser(
     stats_sub: argparse._SubParsersAction[argparse.ArgumentParser],
     name: str,
@@ -926,6 +931,15 @@ def _delete_resource(
         return 0
     print(f"{label[0].upper()}{label[1:]} #{item_id} not found.")
     return 1
+
+
+def _print_clear_result(removed: int, singular: str) -> int:
+    if removed == 0:
+        print(f"No {singular}s to clear.")
+    else:
+        noun = singular if removed == 1 else f"{singular}s"
+        print(f"Cleared {removed} {noun}.")
+    return 0
 
 
 def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
@@ -1054,12 +1068,7 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
-        if removed == 0:
-            print("No completed tasks to clear.")
-        else:
-            noun = "task" if removed == 1 else "tasks"
-            print(f"Cleared {removed} completed {noun}.")
-        return 0
+        return _print_clear_result(removed, "completed task")
     return 1
 
 
@@ -1210,13 +1219,9 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
     if args.timer_action == "rm":
         return _delete_resource(storage.delete_session, args.session_id, "focus session")
     if args.timer_action == "clear-stopped":
-        removed = storage.clear_stopped_sessions()
-        if removed == 0:
-            print("No stopped focus sessions to clear.")
-        else:
-            noun = "session" if removed == 1 else "sessions"
-            print(f"Cleared {removed} stopped focus {noun}.")
-        return 0
+        return _print_clear_result(
+            storage.clear_stopped_sessions(), "stopped focus session"
+        )
     return 1
 
 
@@ -1548,16 +1553,16 @@ def _print_stats_overview(header: str, stats: object, habit_line: str) -> None:
     print(f"  {habit_line}")
 
 
-def _maybe_export_stats_items(
+def _maybe_export_stats(
     args: argparse.Namespace,
-    items: Sequence[object],
+    payload: object,
     exporter: object,
     label: str,
 ) -> int | None:
     if args.format is None:
         return None
     output_path = Path(args.output) if args.output else None
-    content = exporter(items, fmt=args.format, output_path=output_path)  # type: ignore[operator]
+    content = exporter(payload, fmt=args.format, output_path=output_path)  # type: ignore[operator]
     return _emit_export_result(content, args.format, label, output_path)
 
 
@@ -1594,7 +1599,7 @@ def _run_stats_report(
 ) -> int:
     try:
         items = loader()
-        exported = _maybe_export_stats_items(args, items, exporter, export_label)
+        exported = _maybe_export_stats(args, items, exporter, export_label)
         if exported is not None:
             return exported
     except ValueError as exc:
@@ -1662,14 +1667,11 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
                 overview = compute_focus_overview(
                     storage, days=args.days, end_date=args.end_date
                 )
-                if args.format is not None:
-                    output_path = Path(args.output) if args.output else None
-                    content = export_focus_overview(
-                        overview, fmt=args.format, output_path=output_path
-                    )
-                    return _emit_export_result(
-                        content, args.format, "focus overview", output_path
-                    )
+                exported = _maybe_export_stats(
+                    args, overview, export_focus_overview, "focus overview"
+                )
+                if exported is not None:
+                    return exported
                 if args.table:
                     _print_table(
                         ["Metric", "Value"],
@@ -1874,14 +1876,11 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             comp = compute_period_comparison(
                 storage, days=args.days, end_date=args.end_date
             )
-            if args.format is not None:
-                output_path = Path(args.output) if args.output else None
-                content = export_period_comparison(
-                    comp, fmt=args.format, output_path=output_path
-                )
-                return _emit_export_result(
-                    content, args.format, "period comparison", output_path
-                )
+            exported = _maybe_export_stats(
+                args, comp, export_period_comparison, "period comparison"
+            )
+            if exported is not None:
+                return exported
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
@@ -1917,14 +1916,11 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             health = compute_backlog_health(
                 storage, stale_days=args.stale_days, as_of=args.as_of
             )
-            if args.format is not None:
-                output_path = Path(args.output) if args.output else None
-                content = export_backlog_health(
-                    health, fmt=args.format, output_path=output_path
-                )
-                return _emit_export_result(
-                    content, args.format, "backlog health", output_path
-                )
+            exported = _maybe_export_stats(
+                args, health, export_backlog_health, "backlog health"
+            )
+            if exported is not None:
+                return exported
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
