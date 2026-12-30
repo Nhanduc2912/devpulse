@@ -1120,6 +1120,117 @@ class DevPulseIntegrationTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=2)
 
+    def test_backlog_health_no_due_oldest_sort_cutoff_and_unlinked_round_trip(
+        self,
+    ) -> None:
+        self.assertEqual(self._run("task", "add", "Stale unscheduled")[0], 0)
+        self.assertEqual(
+            self._run("task", "add", "Due soon work", "--due", "2026-12-22")[0], 0
+        )
+        self.assertEqual(self._run("task", "add", "Old done task")[0], 0)
+        self.assertEqual(self._run("task", "add", "Recent done task")[0], 0)
+        self.assertEqual(self._run("task", "done", "3")[0], 0)
+        self.assertEqual(self._run("task", "done", "4")[0], 0)
+
+        storage = Storage(Config.from_env().db_path)
+        with storage._connect() as conn:
+            conn.execute(
+                "UPDATE tasks SET created_at = '2026-12-01T09:00:00+00:00' WHERE id = 1"
+            )
+            conn.execute(
+                "UPDATE tasks SET created_at = '2026-12-18T09:00:00+00:00' WHERE id = 2"
+            )
+            conn.execute(
+                "UPDATE tasks SET created_at = '2026-12-02T09:00:00+00:00', "
+                "completed_at = '2026-12-05T09:00:00+00:00' WHERE id = 3"
+            )
+            conn.execute(
+                "UPDATE tasks SET created_at = '2026-12-15T09:00:00+00:00', "
+                "completed_at = '2026-12-16T09:00:00+00:00' WHERE id = 4"
+            )
+
+        self.assertEqual(
+            self._run(
+                "timer", "log", "Linked focus", "--minutes", "30", "--task-id", "2"
+            )[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("timer", "log", "Unlinked focus", "--minutes", "20")[0], 0
+        )
+
+        code, no_due_out = self._run(
+            "task", "list", "--status", "todo", "--no-due", "--sort", "oldest"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Stale unscheduled", no_due_out)
+        self.assertNotIn("Due soon work", no_due_out)
+
+        code, unlinked_out = self._run("timer", "list", "--unlinked")
+        self.assertEqual(code, 0)
+        self.assertIn("Unlinked focus", unlinked_out)
+        self.assertNotIn("Linked focus", unlinked_out)
+
+        code, backlog_json = self._run(
+            "stats",
+            "backlog",
+            "--stale-days",
+            "14",
+            "--as-of",
+            "2026-12-20",
+            "--format",
+            "json",
+        )
+        self.assertEqual(code, 0)
+        backlog_payload = json.loads(backlog_json)
+        self.assertEqual(backlog_payload["open_tasks"], 2)
+        self.assertEqual(backlog_payload["done_tasks"], 2)
+        self.assertEqual(backlog_payload["stale_open_tasks"], 1)
+        self.assertEqual(backlog_payload["no_due_tasks"], 1)
+        self.assertEqual(backlog_payload["avg_completion_days"], 2.0)
+        self.assertEqual(backlog_payload["oldest_open_task_id"], 1)
+
+        server = create_server(storage, host="127.0.0.1", port=0, quiet=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with urlopen(
+                f"{base}/api/stats/backlog?stale_days=14&as_of=2026-12-20", timeout=5
+            ) as resp:
+                api_backlog = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(api_backlog["oldest_open_days"], 19)
+                self.assertEqual(api_backlog["due_soon_tasks"], 1)
+
+            with urlopen(f"{base}/api/tasks?no_due=true&sort=oldest", timeout=5) as resp:
+                no_due_tasks = json.loads(resp.read().decode("utf-8"))["tasks"]
+                self.assertEqual([t["id"] for t in no_due_tasks], [1, 3, 4])
+
+            with urlopen(f"{base}/api/timer?unlinked=true", timeout=5) as resp:
+                unlinked_sessions = json.loads(resp.read().decode("utf-8"))["sessions"]
+                self.assertEqual(
+                    [s["label"] for s in unlinked_sessions], ["Unlinked focus"]
+                )
+
+            req = Request(
+                f"{base}/api/tasks/clear-done",
+                data=json.dumps({"before": "2026-12-10"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urlopen(req, timeout=5) as resp:
+                cleared = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(cleared["deleted"], 1)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+        self.assertEqual(
+            [t.id for t in storage.list_tasks(status="done")],
+            [4],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
