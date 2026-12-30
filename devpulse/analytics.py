@@ -258,6 +258,31 @@ class PeriodComparison:
         return payload
 
 
+@dataclass(frozen=True)
+class BacklogHealth:
+    """Task backlog health, due-date distribution, staleness, and lead-time metrics."""
+
+    as_of: str
+    stale_days: int
+    total_tasks: int
+    open_tasks: int
+    done_tasks: int
+    completion_rate: float
+    overdue_tasks: int
+    due_today_tasks: int
+    due_soon_tasks: int
+    no_due_tasks: int
+    stale_open_tasks: int
+    avg_completion_days: float | None
+    oldest_open_days: int | None
+    oldest_open_task_id: int | None
+    oldest_open_task_title: str | None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize backlog health metrics to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
 def _series_to_dict(stats: WeeklyStats | TrendStats) -> dict[str, Any]:
     payload = asdict(stats)
     payload["days"] = [day.to_dict() for day in stats.days]
@@ -909,4 +934,88 @@ def compute_period_comparison(
         previous_start=prev_start.isoformat(),
         previous_end=prev_end.isoformat(),
         metrics=metrics,
+    )
+
+
+def compute_backlog_health(
+    storage: Storage,
+    stale_days: int = 14,
+    as_of: str | None = None,
+) -> BacklogHealth:
+    """Compute backlog health, due-date pressure, stale tasks, and average lead time."""
+    if isinstance(stale_days, bool) or not isinstance(stale_days, int) or stale_days < 1 or stale_days > 365:
+        raise ValueError("Stale threshold days must be between 1 and 365.")
+
+    ref_date = _resolve_date(as_of)
+    ref_day = ref_date.isoformat()
+    soon_end = (ref_date + timedelta(days=7)).isoformat()
+    tasks = storage.list_tasks(sort_by="oldest")
+
+    open_tasks = 0
+    done_tasks = 0
+    overdue_tasks = 0
+    due_today_tasks = 0
+    due_soon_tasks = 0
+    no_due_tasks = 0
+    stale_open_tasks = 0
+    lead_days: list[int] = []
+    oldest_open_days: int | None = None
+    oldest_open_task_id: int | None = None
+    oldest_open_task_title: str | None = None
+
+    for task in tasks:
+        created_day = _date_part(task.created_at)
+        if task.status == "done":
+            done_tasks += 1
+            completed_day = _date_part(task.completed_at)
+            if created_day and completed_day:
+                lead = max(
+                    0,
+                    (date.fromisoformat(completed_day) - date.fromisoformat(created_day)).days,
+                )
+                lead_days.append(lead)
+            continue
+
+        open_tasks += 1
+        if task.due_date is None:
+            no_due_tasks += 1
+        elif task.due_date < ref_day:
+            overdue_tasks += 1
+        else:
+            if task.due_date == ref_day:
+                due_today_tasks += 1
+            if task.due_date <= soon_end:
+                due_soon_tasks += 1
+
+        if created_day:
+            age_days = max(0, (ref_date - date.fromisoformat(created_day)).days)
+            if age_days >= stale_days:
+                stale_open_tasks += 1
+            if oldest_open_days is None or age_days > oldest_open_days:
+                oldest_open_days = age_days
+                oldest_open_task_id = task.id
+                oldest_open_task_title = task.title
+
+    total_tasks = len(tasks)
+    completion_rate = round((done_tasks / total_tasks) * 100, 1) if total_tasks else 0.0
+    avg_completion = (
+        round(sum(lead_days) / len(lead_days), 1) if lead_days else None
+    )
+
+    return BacklogHealth(
+        as_of=ref_day,
+        stale_days=stale_days,
+        total_tasks=total_tasks,
+        open_tasks=open_tasks,
+        done_tasks=done_tasks,
+        completion_rate=completion_rate,
+        overdue_tasks=overdue_tasks,
+        due_today_tasks=due_today_tasks,
+        due_soon_tasks=due_soon_tasks,
+        no_due_tasks=no_due_tasks,
+        stale_open_tasks=stale_open_tasks,
+        avg_completion_days=avg_completion,
+        oldest_open_days=oldest_open_days,
+        oldest_open_task_id=oldest_open_task_id,
+        oldest_open_task_title=oldest_open_task_title,
     )

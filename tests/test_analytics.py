@@ -12,6 +12,7 @@ from devpulse.analytics import (
     build_standup_report,
     compute_active_day_streak,
     compute_activity_heatmap,
+    compute_backlog_health,
     compute_daily_stats,
     compute_focus_by_tag,
     compute_focus_by_task,
@@ -385,6 +386,59 @@ class AnalyticsTests(unittest.TestCase):
             compute_period_comparison(self.storage, days=0)
         with self.assertRaises(ValueError):
             compute_period_comparison(self.storage, days=91)
+
+    def test_compute_backlog_health(self) -> None:
+        empty = compute_backlog_health(self.storage, as_of="2026-12-20")
+        self.assertEqual(empty.total_tasks, 0)
+        self.assertEqual(empty.completion_rate, 0.0)
+        self.assertIsNone(empty.avg_completion_days)
+        self.assertIsNone(empty.oldest_open_days)
+
+        t_stale = self.storage.add_task("Legacy cleanup")
+        t_today = self.storage.add_task("Release prep", due_date="2026-12-20")
+        t_overdue = self.storage.add_task("Expired bug", due_date="2026-12-18")
+        t_done = self.storage.add_task("Ship parser")
+        self.storage.complete_task(t_done.id)
+
+        with self.storage._connect() as conn:
+            conn.execute(
+                "UPDATE tasks SET created_at = '2026-12-01T10:00:00+00:00' WHERE id = ?",
+                (t_stale.id,),
+            )
+            conn.execute(
+                "UPDATE tasks SET created_at = '2026-12-15T10:00:00+00:00' WHERE id = ?",
+                (t_today.id,),
+            )
+            conn.execute(
+                "UPDATE tasks SET created_at = '2026-12-16T10:00:00+00:00' WHERE id = ?",
+                (t_overdue.id,),
+            )
+            conn.execute(
+                "UPDATE tasks SET created_at = '2026-12-10T10:00:00+00:00', "
+                "completed_at = '2026-12-13T10:00:00+00:00' WHERE id = ?",
+                (t_done.id,),
+            )
+
+        health = compute_backlog_health(self.storage, stale_days=14, as_of="2026-12-20")
+        self.assertEqual(health.total_tasks, 4)
+        self.assertEqual(health.open_tasks, 3)
+        self.assertEqual(health.done_tasks, 1)
+        self.assertEqual(health.completion_rate, 25.0)
+        self.assertEqual(health.overdue_tasks, 1)
+        self.assertEqual(health.due_today_tasks, 1)
+        self.assertEqual(health.due_soon_tasks, 1)
+        self.assertEqual(health.no_due_tasks, 1)
+        self.assertEqual(health.stale_open_tasks, 1)
+        self.assertEqual(health.avg_completion_days, 3.0)
+        self.assertEqual(health.oldest_open_days, 19)
+        self.assertEqual(health.oldest_open_task_id, t_stale.id)
+        self.assertEqual(health.oldest_open_task_title, "Legacy cleanup")
+        self.assertEqual(health.to_dict()["stale_days"], 14)
+
+        with self.assertRaises(ValueError):
+            compute_backlog_health(self.storage, stale_days=0)
+        with self.assertRaises(ValueError):
+            compute_backlog_health(self.storage, stale_days=366)
 
 
 if __name__ == "__main__":
