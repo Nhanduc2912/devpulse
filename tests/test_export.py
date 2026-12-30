@@ -12,6 +12,7 @@ from pathlib import Path
 from devpulse.analytics import (
     build_standup_report,
     compute_activity_heatmap,
+    compute_backlog_health,
     compute_daily_stats,
     compute_focus_by_tag,
     compute_focus_by_task,
@@ -26,6 +27,7 @@ from devpulse.analytics import (
 )
 from devpulse.export import (
     export_activity_heatmap,
+    export_backlog_health,
     export_focus_overview,
     export_focus_summary,
     export_habit_progress,
@@ -338,6 +340,23 @@ class ExportTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             export_period_comparison(comp, fmt="xml")
+
+    def test_export_backlog_health_formats(self) -> None:
+        health = compute_backlog_health(self.storage, stale_days=14, as_of="2026-12-18")
+        b_json = json.loads(export_backlog_health(health, fmt="json"))
+        self.assertEqual(b_json["as_of"], "2026-12-18")
+        self.assertEqual(b_json["open_tasks"], 1)
+
+        b_csv = list(csv.reader(io.StringIO(export_backlog_health(health, fmt="csv"))))
+        self.assertEqual(b_csv[0][:4], ["as_of", "stale_days", "total_tasks", "open_tasks"])
+        self.assertEqual(len(b_csv), 2)
+
+        b_md = export_backlog_health(health, fmt="md")
+        self.assertIn("# Backlog Health (2026-12-18)", b_md)
+        self.assertIn("Oldest open task:", b_md)
+
+        with self.assertRaises(ValueError):
+            export_backlog_health(health, fmt="yaml")
 
 
 if __name__ == "__main__":

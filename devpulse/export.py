@@ -12,6 +12,7 @@ from typing import Any, Iterable, Sequence
 
 from devpulse.analytics import (
     ActivityDay,
+    BacklogHealth,
     DailyStats,
     FocusOverview,
     HabitProgress,
@@ -747,6 +748,79 @@ def export_period_comparison(
             lines.append(
                 f"- {item.label}: {item.current} (prev {item.previous}, {delta_str}{pct_str})"
             )
+        content = "\n".join(lines) + "\n"
+
+    return _write_if_requested(content, output_path)
+
+
+def export_backlog_health(
+    health: BacklogHealth,
+    fmt: str = "json",
+    output_path: Path | None = None,
+) -> str:
+    """Export task backlog health metrics in json, csv, or md format."""
+    _validate_format(fmt)
+    if fmt == "json":
+        content = json.dumps(health.to_dict(), indent=2) + "\n"
+    elif fmt == "csv":
+        content = _rows_to_csv(
+            [
+                "as_of",
+                "stale_days",
+                "total_tasks",
+                "open_tasks",
+                "done_tasks",
+                "completion_rate",
+                "overdue_tasks",
+                "due_today_tasks",
+                "due_soon_tasks",
+                "no_due_tasks",
+                "stale_open_tasks",
+                "avg_completion_days",
+                "oldest_open_days",
+                "oldest_open_task_id",
+                "oldest_open_task_title",
+            ],
+            [
+                [
+                    health.as_of,
+                    health.stale_days,
+                    health.total_tasks,
+                    health.open_tasks,
+                    health.done_tasks,
+                    health.completion_rate,
+                    health.overdue_tasks,
+                    health.due_today_tasks,
+                    health.due_soon_tasks,
+                    health.no_due_tasks,
+                    health.stale_open_tasks,
+                    health.avg_completion_days if health.avg_completion_days is not None else "",
+                    health.oldest_open_days if health.oldest_open_days is not None else "",
+                    health.oldest_open_task_id if health.oldest_open_task_id is not None else "",
+                    health.oldest_open_task_title or "",
+                ]
+            ],
+        )
+    else:
+        avg_lead = (
+            f"{health.avg_completion_days}d"
+            if health.avg_completion_days is not None
+            else "-"
+        )
+        oldest_desc = (
+            f"#{health.oldest_open_task_id} {health.oldest_open_task_title} ({health.oldest_open_days}d)"
+            if health.oldest_open_task_id is not None
+            else "-"
+        )
+        lines = [
+            f"# Backlog Health ({health.as_of})",
+            "",
+            f"- Tasks: {health.open_tasks} open / {health.done_tasks} done (total {health.total_tasks}, {health.completion_rate}% complete)",
+            f"- Due pressure: {health.overdue_tasks} overdue, {health.due_today_tasks} due today, {health.due_soon_tasks} due soon, {health.no_due_tasks} no due date",
+            f"- Stale (>={health.stale_days}d): {health.stale_open_tasks} open",
+            f"- Avg completion lead time: {avg_lead}",
+            f"- Oldest open task: {oldest_desc}",
+        ]
         content = "\n".join(lines) + "\n"
 
     return _write_if_requested(content, output_path)
