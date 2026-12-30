@@ -682,6 +682,8 @@ async function loadTasks() {
     params.set("overdue", "true");
   } else if (status === "due_soon") {
     params.set("due_within", "7");
+  } else if (status === "no_due") {
+    params.set("no_due", "true");
   } else if (status) {
     params.set("status", status);
   }
@@ -716,8 +718,10 @@ function renderFocusOverview(overview) {
 async function loadTimer() {
   const params = new URLSearchParams({ limit: "6" });
   const status = $("session-status-filter") ? $("session-status-filter").value : "";
+  const linkFilter = $("session-link-filter") ? $("session-link-filter").value : "";
   const search = $("session-search") ? $("session-search").value.trim() : "";
   if (status) params.set("status", status);
+  if (linkFilter === "unlinked") params.set("unlinked", "true");
   if (search) params.set("search", search);
   const timerData = await apiRequest(`/api/timer?${params.toString()}`);
   renderTimer(timerData);
@@ -914,12 +918,68 @@ function renderPeriodComparison(comparison) {
   compList.replaceChildren(...rows);
 }
 
-function renderInsights(priorities, tagFocus, tagActivity = [], weekdays = [], comparison = null) {
+function renderBacklogHealth(backlog) {
+  const backlogList = $("backlog-health-list");
+  if (!backlogList) return;
+  if (!backlog) {
+    renderEmptyState(backlogList, "No backlog data available.");
+    return;
+  }
+  const avgLead =
+    backlog.avg_completion_days !== null && backlog.avg_completion_days !== undefined
+      ? `${backlog.avg_completion_days}d`
+      : "-";
+  const oldestTitle = backlog.oldest_open_task_id
+    ? `#${backlog.oldest_open_task_id} ${backlog.oldest_open_task_title}`
+    : "None";
+  const oldestMeta = backlog.oldest_open_task_id
+    ? `${backlog.oldest_open_days}d open`
+    : "No open tasks";
+  const entries = [
+    {
+      title: `Open / Done: ${backlog.open_tasks} / ${backlog.done_tasks}`,
+      meta: `${backlog.completion_rate}% completion · ${backlog.total_tasks} total`,
+    },
+    {
+      title: `Due Pressure: ${backlog.overdue_tasks} overdue · ${backlog.due_today_tasks} today`,
+      meta: `${backlog.due_soon_tasks} due soon · ${backlog.no_due_tasks} no due date`,
+    },
+    {
+      title: `Stale (>=${backlog.stale_days}d): ${backlog.stale_open_tasks} open`,
+      meta: `Avg lead time: ${avgLead}`,
+    },
+    {
+      title: `Oldest Open: ${oldestTitle}`,
+      meta: oldestMeta,
+    },
+  ];
+  const rows = entries.map((entry) => {
+    const li = el("li", "item-row");
+    const main = el("div", "item-main");
+    main.append(
+      el("p", "item-title", entry.title),
+      el("p", "item-meta", entry.meta)
+    );
+    li.appendChild(main);
+    return li;
+  });
+  backlogList.replaceChildren(...rows);
+}
+
+function renderInsights(
+  priorities,
+  tagFocus,
+  tagActivity = [],
+  weekdays = [],
+  comparison = null,
+  backlog = null
+) {
   renderPriorityInsights(priorities);
   renderTagFocusInsights(tagFocus);
   renderTagActivityInsights(tagActivity);
   renderWeekdayInsights(weekdays);
   renderPeriodComparison(comparison);
+  renderBacklogHealth(backlog);
 }
 
 function renderWorkspaceSearchResults(data) {
@@ -962,9 +1022,11 @@ function renderWorkspaceSearchResults(data) {
 async function refreshWorkspace() {
   const pill = $("server-status");
   const sessionStatus = $("session-status-filter") ? $("session-status-filter").value : "";
+  const sessionLink = $("session-link-filter") ? $("session-link-filter").value : "";
   const sessionSearch = $("session-search") ? $("session-search").value.trim() : "";
   const timerParams = new URLSearchParams({ limit: "6" });
   if (sessionStatus) timerParams.set("status", sessionStatus);
+  if (sessionLink === "unlinked") timerParams.set("unlinked", "true");
   if (sessionSearch) timerParams.set("search", sessionSearch);
   const timerUrl = `/api/timer?${timerParams.toString()}`;
   try {
@@ -983,6 +1045,7 @@ async function refreshWorkspace() {
       activityHeatmapData,
       weekdaysData,
       compareData,
+      backlogData,
     ] = await Promise.all([
       apiRequest("/api/health"),
       apiRequest("/api/summary"),
@@ -998,6 +1061,7 @@ async function refreshWorkspace() {
       apiRequest("/api/stats/activity?days=30"),
       apiRequest("/api/stats/weekdays?days=30"),
       apiRequest("/api/stats/compare?days=7"),
+      apiRequest("/api/stats/backlog?stale_days=14"),
     ]);
     populateSnippetLanguages(langsData.languages || []);
     populateTagFilters(tagsData.tags || []);
@@ -1013,7 +1077,8 @@ async function refreshWorkspace() {
       tagFocusData.items || [],
       tagActivityData.items || [],
       weekdaysData.items || [],
-      compareData
+      compareData,
+      backlogData
     );
     pill.textContent = `Connected v${health.version}`;
     pill.className = "status-pill ok";
@@ -1362,6 +1427,9 @@ function wireEvents() {
   });
 
   $("session-status-filter").addEventListener("change", () => {
+    loadTimer().catch((e) => setFeedback(e.message, true));
+  });
+  $("session-link-filter").addEventListener("change", () => {
     loadTimer().catch((e) => setFeedback(e.message, true));
   });
   $("session-search").addEventListener("input", () => {

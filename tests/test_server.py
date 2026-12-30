@@ -788,6 +788,10 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn('id="period-comparison-list"', html)
             self.assertIn('id="task-since-filter"', html)
             self.assertIn('id="task-until-filter"', html)
+            self.assertIn('value="no_due"', html)
+            self.assertIn('value="oldest"', html)
+            self.assertIn('id="session-link-filter"', html)
+            self.assertIn('id="backlog-health-list"', html)
 
         with urlopen(f"{self.base_url}/static/styles.css", timeout=5) as resp:
             self.assertEqual(resp.status, 200)
@@ -842,6 +846,9 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn("/api/timer/clear-stopped", js)
             self.assertIn("/api/tags/remove", js)
             self.assertIn("/api/standup", js)
+            self.assertIn("/api/stats/backlog", js)
+            self.assertIn("session-link-filter", js)
+            self.assertIn("no_due", js)
             self.assertIn("/api/stats/weekdays", js)
             self.assertIn("/api/stats/compare", js)
             self.assertIn("session-search", js)

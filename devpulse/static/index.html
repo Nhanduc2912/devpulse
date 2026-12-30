@@ -188,6 +188,7 @@
                 <option value="todo" selected>Todo</option>
                 <option value="overdue">Overdue</option>
                 <option value="due_soon">Due soon (7d)</option>
+                <option value="no_due">No due date</option>
                 <option value="done">Done</option>
               </select>
             </div>
@@ -210,6 +211,7 @@
               <label for="task-sort">Sort</label>
               <select id="task-sort" name="sort">
                 <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
                 <option value="priority">Priority</option>
                 <option value="due">Due date</option>
               </select>
@@ -283,6 +285,11 @@
                 <option value="">All</option>
                 <option value="completed">Completed</option>
                 <option value="stopped">Stopped</option>
+              </select>
+              <label for="session-link-filter" class="inline-label">Link</label>
+              <select id="session-link-filter" name="session_link">
+                <option value="">All</option>
+                <option value="unlinked">Unlinked</option>
               </select>
               <button id="clear-stopped-sessions-btn" type="button" class="btn btn-secondary btn-sm">Clear Stopped</button>
             </div>
@@ -432,6 +439,10 @@
         <div class="vault-col">
           <h3>Period Comparison (7d)</h3>
           <ul id="period-comparison-list" class="compact-list"></ul>
+        </div>
+        <div class="vault-col">
+          <h3>Backlog Health</h3>
+          <ul id="backlog-health-list" class="compact-list"></ul>
         </div>
       </div>
     </section>
