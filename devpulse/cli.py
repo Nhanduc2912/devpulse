@@ -14,6 +14,7 @@ from devpulse.analytics import (
     build_dashboard_summary,
     build_standup_report,
     compute_activity_heatmap,
+    compute_backlog_health,
     compute_daily_stats,
     compute_focus_by_tag,
     compute_focus_by_task,
@@ -32,6 +33,7 @@ from devpulse.export import (
     SUPPORTED_ENTITIES,
     SUPPORTED_FORMATS,
     export_activity_heatmap,
+    export_backlog_health,
     export_focus_overview,
     export_focus_summary,
     export_habit_progress,
@@ -100,7 +102,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     list_cmd.add_argument(
         "--sort",
-        choices=["newest", "priority", "due"],
+        choices=["newest", "oldest", "priority", "due"],
         default="newest",
         help="Sort order for task listing.",
     )
@@ -117,6 +119,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="DAYS",
         help="Show open tasks due within DAYS (default: 7).",
+    )
+    list_cmd.add_argument(
+        "--no-due",
+        action="store_true",
+        help="Show only tasks without a due date.",
     )
     _add_tagged_list_options(
         list_cmd,
@@ -165,7 +172,12 @@ def build_parser() -> argparse.ArgumentParser:
     rm_cmd = task_sub.add_parser("rm", help="Delete a task.")
     rm_cmd.add_argument("task_id", type=int, help="Numeric task ID.")
 
-    task_sub.add_parser("clear-done", help="Delete all completed tasks.")
+    clear_done_cmd = task_sub.add_parser("clear-done", help="Delete all completed tasks.")
+    clear_done_cmd.add_argument(
+        "--before",
+        default=None,
+        help="Only clear tasks completed on or before YYYY-MM-DD.",
+    )
 
     timer_parser = subparsers.add_parser("timer", help="Manage focus timer sessions.")
     timer_sub = timer_parser.add_subparsers(dest="timer_action", required=True)
@@ -236,6 +248,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Filter sessions linked to a task ID.",
+    )
+    timer_list.add_argument(
+        "--unlinked",
+        action="store_true",
+        help="Show only sessions not linked to a task.",
     )
     timer_list.add_argument(
         "--search",
@@ -552,6 +569,23 @@ def build_parser() -> argparse.ArgumentParser:
     _add_table_option(stats_compare, "Render period comparison as an aligned table.")
     _add_export_options(
         stats_compare,
+        format_help="Optional structured export format (json, csv, md).",
+        output_help="Optional output file path (used with --format).",
+    )
+
+    stats_backlog = stats_sub.add_parser(
+        "backlog", help="Show task backlog health and lead-time metrics."
+    )
+    stats_backlog.add_argument(
+        "--stale-days",
+        type=int,
+        default=14,
+        help="Age threshold in days for stale open tasks (1-365, default: 14).",
+    )
+    _add_as_of_option(stats_backlog)
+    _add_table_option(stats_backlog, "Render backlog health as an aligned table.")
+    _add_export_options(
+        stats_backlog,
         format_help="Optional structured export format (json, csv, md).",
         output_help="Optional output file path (used with --format).",
     )
@@ -922,6 +956,7 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
                 untagged=args.untagged,
                 since=args.since,
                 until=args.until,
+                no_due=args.no_due,
             )
         except ValueError as exc:
             print(f"Error: {exc}")
@@ -1014,7 +1049,11 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
     if args.task_action == "rm":
         return _delete_resource(storage.delete_task, args.task_id, "task")
     if args.task_action == "clear-done":
-        removed = storage.clear_completed_tasks()
+        try:
+            removed = storage.clear_completed_tasks(before=args.before)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
         if removed == 0:
             print("No completed tasks to clear.")
         else:
@@ -1087,6 +1126,7 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
                 limit=args.limit,
                 status=args.status,
                 task_id=args.task_id,
+                unlinked=args.unlinked,
                 search=args.search,
                 since=args.since,
                 until=args.until,
@@ -1871,6 +1911,63 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
                 f"  {item.label}: {item.current} "
                 f"(prev {item.previous}, {delta_str}{pct_str})"
             )
+        return 0
+    if args.stats_action == "backlog":
+        try:
+            health = compute_backlog_health(
+                storage, stale_days=args.stale_days, as_of=args.as_of
+            )
+            if args.format is not None:
+                output_path = Path(args.output) if args.output else None
+                content = export_backlog_health(
+                    health, fmt=args.format, output_path=output_path
+                )
+                return _emit_export_result(
+                    content, args.format, "backlog health", output_path
+                )
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        avg_lead = (
+            f"{health.avg_completion_days}d"
+            if health.avg_completion_days is not None
+            else "-"
+        )
+        oldest_desc = (
+            f"#{health.oldest_open_task_id} {health.oldest_open_task_title} ({health.oldest_open_days}d)"
+            if health.oldest_open_task_id is not None
+            else "-"
+        )
+        if args.table:
+            _print_table(
+                ["Metric", "Value"],
+                [
+                    ["As of", health.as_of],
+                    ["Open / Done / Total", f"{health.open_tasks} / {health.done_tasks} / {health.total_tasks}"],
+                    ["Completion rate", f"{health.completion_rate}%"],
+                    ["Overdue", health.overdue_tasks],
+                    ["Due today", health.due_today_tasks],
+                    ["Due soon (7d)", health.due_soon_tasks],
+                    ["No due date", health.no_due_tasks],
+                    [f"Stale (>={health.stale_days}d)", health.stale_open_tasks],
+                    ["Avg lead time", avg_lead],
+                    ["Oldest open", oldest_desc],
+                ],
+            )
+            return 0
+        print(f"Backlog Health ({health.as_of})")
+        print(
+            f"  Tasks: {health.open_tasks} open / {health.done_tasks} done "
+            f"(total {health.total_tasks}, {health.completion_rate}%)"
+        )
+        print(
+            f"  Due: {health.overdue_tasks} overdue, {health.due_today_tasks} today, "
+            f"{health.due_soon_tasks} soon, {health.no_due_tasks} no due"
+        )
+        print(
+            f"  Stale (>={health.stale_days}d): {health.stale_open_tasks} | "
+            f"Avg lead: {avg_lead} | Oldest open: {oldest_desc}"
+        )
         return 0
     if args.stats_action == "export":
         try:

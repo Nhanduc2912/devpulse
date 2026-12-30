@@ -976,6 +976,52 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Error:", bad_date)
 
+    def test_backlog_stats_and_no_due_unlinked_cli_filters(self) -> None:
+        self._run_cli("task", "add", "First no-due")
+        self._run_cli("task", "add", "Second dated", "--due", "2026-12-31")
+        self._run_cli("task", "done", "2")
+        self._run_cli("timer", "log", "Linked focus", "--minutes", "20", "--task-id", "2")
+        self._run_cli("timer", "log", "Solo focus", "--minutes", "15")
+
+        code, no_due_out = self._run_cli("task", "list", "--no-due", "--sort", "oldest")
+        self.assertEqual(code, 0)
+        self.assertIn("First no-due", no_due_out)
+        self.assertNotIn("Second dated", no_due_out)
+
+        code, unlinked_out = self._run_cli("timer", "list", "--unlinked")
+        self.assertEqual(code, 0)
+        self.assertIn("Solo focus", unlinked_out)
+        self.assertNotIn("Linked focus", unlinked_out)
+
+        code, conflict_out = self._run_cli("timer", "list", "--task-id", "2", "--unlinked")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", conflict_out)
+
+        code, backlog_out = self._run_cli("stats", "backlog")
+        self.assertEqual(code, 0)
+        self.assertIn("Backlog Health", backlog_out)
+        self.assertIn("1 open / 1 done", backlog_out)
+
+        code, backlog_tbl = self._run_cli("stats", "backlog", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Completion rate", backlog_tbl)
+
+        code, backlog_json = self._run_cli("stats", "backlog", "--format", "json")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(backlog_json)["no_due_tasks"], 1)
+
+        code, bad_clear = self._run_cli("task", "clear-done", "--before", "bad-date")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_clear)
+
+        code, clear_old = self._run_cli("task", "clear-done", "--before", "2000-01-01")
+        self.assertEqual(code, 0)
+        self.assertIn("No completed tasks to clear.", clear_old)
+
+        code, clear_all = self._run_cli("task", "clear-done", "--before", "2099-12-31")
+        self.assertEqual(code, 0)
+        self.assertIn("Cleared 1 completed task.", clear_all)
+
 
 if __name__ == "__main__":
     unittest.main()
