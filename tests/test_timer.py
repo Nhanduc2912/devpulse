@@ -70,6 +70,13 @@ class StorageTimerTests(unittest.TestCase):
         linked = self.storage.list_sessions(task_id=task.id)
         self.assertEqual([s.id for s in linked], [s1.id])
 
+        unlinked_session = self.storage.log_session("Solo sprint", duration_minutes=10)
+        unlinked = self.storage.list_sessions(unlinked=True)
+        self.assertEqual([s.id for s in unlinked], [unlinked_session.id, s2.id])
+        with self.assertRaises(ValueError):
+            self.storage.list_sessions(task_id=task.id, unlinked=True)
+        self.storage.delete_session(unlinked_session.id)
+
         searched = self.storage.list_sessions(search="REVIEW")
         self.assertEqual([s.id for s in searched], [s1.id])
 

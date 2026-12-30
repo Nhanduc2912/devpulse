@@ -449,10 +449,12 @@ class Storage:
         untagged: bool = False,
         since: str | None = None,
         until: str | None = None,
+        no_due: bool = False,
     ) -> list[Task]:
-        """Return tasks filtered by status/priority/tag/untagged/search/dates/overdue/due_within and sorted."""
+        """Return tasks filtered by status/priority/tag/untagged/search/dates/overdue/due_within/no_due and sorted."""
         order_clauses = {
             "newest": "ORDER BY id DESC",
+            "oldest": "ORDER BY id ASC",
             "priority": (
                 "ORDER BY CASE priority "
                 "WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END ASC, id DESC"
@@ -466,6 +468,8 @@ class Storage:
             raise ValueError(f"Invalid sort order: {sort_by}")
         if overdue and due_within is not None:
             raise ValueError("Cannot combine overdue and due_within filters.")
+        if no_due and (overdue or due_within is not None):
+            raise ValueError("Cannot combine no_due with overdue or due_within filters.")
         if due_within is not None and (
             isinstance(due_within, bool) or not isinstance(due_within, int) or due_within < 0
         ):
@@ -477,6 +481,8 @@ class Storage:
             exact_filters.append(("status = ?", status))
         if priority is not None:
             exact_filters.append(("priority = ?", self._validate_priority(priority)))
+        if no_due:
+            raw_conditions.append("due_date IS NULL")
         self._append_date_range_filters(
             exact_filters, "SUBSTR(created_at, 1, 10)", since, until
         )
@@ -574,10 +580,17 @@ class Storage:
         """Delete a task by ID. Returns True if a row was removed."""
         return self._delete_by_id("tasks", task_id)
 
-    def clear_completed_tasks(self) -> int:
-        """Delete all completed tasks and return the number of rows removed."""
+    def clear_completed_tasks(self, before: str | None = None) -> int:
+        """Delete completed tasks (optionally completed on/before YYYY-MM-DD) and return rows removed."""
+        cutoff = self._parse_iso_date(before, field_name="before date")
         with self._connect() as conn:
-            cursor = conn.execute("DELETE FROM tasks WHERE status = 'done'")
+            if cutoff is not None:
+                cursor = conn.execute(
+                    "DELETE FROM tasks WHERE status = 'done' AND SUBSTR(completed_at, 1, 10) <= ?",
+                    (cutoff,),
+                )
+            else:
+                cursor = conn.execute("DELETE FROM tasks WHERE status = 'done'")
             return int(cursor.rowcount)
 
     @staticmethod
@@ -722,6 +735,7 @@ class Storage:
         *,
         status: str | None = None,
         task_id: int | None = None,
+        unlinked: bool = False,
         search: str | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -731,12 +745,17 @@ class Storage:
             raise ValueError("Limit must be positive.")
         if status is not None and status not in {"running", "completed", "stopped"}:
             raise ValueError(f"Invalid session status: {status}")
+        if unlinked and task_id is not None:
+            raise ValueError("Cannot combine task_id and unlinked filters.")
 
         exact_filters: list[tuple[str, object]] = []
+        raw_conditions: list[str] = []
         if status is not None:
             exact_filters.append(("status = ?", status))
         if task_id is not None:
             exact_filters.append(("task_id = ?", task_id))
+        if unlinked:
+            raw_conditions.append("task_id IS NULL")
         self._append_date_range_filters(
             exact_filters, "SUBSTR(COALESCE(ended_at, started_at), 1, 10)", since, until
         )
@@ -745,6 +764,7 @@ class Storage:
             "SELECT id, label, task_id, duration_minutes, started_at, ended_at, status FROM focus_sessions",
             "ORDER BY id DESC LIMIT ?",
             exact_filters=exact_filters,
+            raw_conditions=raw_conditions,
             search=search,
             search_columns=("label",),
         )

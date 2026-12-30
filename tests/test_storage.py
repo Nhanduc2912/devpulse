@@ -388,6 +388,39 @@ class StorageTaskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.list_tasks(since="2026-12-20", until="2026-12-10")
 
+    def test_list_tasks_no_due_oldest_sort_and_clear_done_before(self) -> None:
+        t1 = self.storage.add_task("No due one")
+        t2 = self.storage.add_task("Dated task", due_date="2026-12-31")
+        t3 = self.storage.add_task("No due two")
+
+        no_due = self.storage.list_tasks(no_due=True, sort_by="oldest")
+        self.assertEqual([t.id for t in no_due], [t1.id, t3.id])
+
+        with self.assertRaises(ValueError):
+            self.storage.list_tasks(no_due=True, overdue=True)
+        with self.assertRaises(ValueError):
+            self.storage.list_tasks(no_due=True, due_within=7)
+
+        self.storage.complete_task(t1.id)
+        self.storage.complete_task(t2.id)
+        with self.storage._connect() as conn:
+            conn.execute(
+                "UPDATE tasks SET completed_at = '2026-12-01T10:00:00+00:00' WHERE id = ?",
+                (t1.id,),
+            )
+            conn.execute(
+                "UPDATE tasks SET completed_at = '2026-12-20T10:00:00+00:00' WHERE id = ?",
+                (t2.id,),
+            )
+
+        removed = self.storage.clear_completed_tasks(before="2026-12-10")
+        self.assertEqual(removed, 1)
+        remaining_ids = [t.id for t in self.storage.list_tasks(sort_by="oldest")]
+        self.assertEqual(remaining_ids, [t2.id, t3.id])
+
+        with self.assertRaises(ValueError):
+            self.storage.clear_completed_tasks(before="invalid-date")
+
 
 if __name__ == "__main__":
     unittest.main()
