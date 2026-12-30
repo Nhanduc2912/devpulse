@@ -269,6 +269,7 @@ class Storage:
         order_clause: str,
         *,
         exact_filters: Iterable[tuple[str, object]] = (),
+        raw_conditions: Iterable[str] = (),
         tag: str | None = None,
         untagged: bool = False,
         search: str | None = None,
@@ -283,6 +284,9 @@ class Storage:
         for expr, value in exact_filters:
             conditions.append(expr)
             params.append(value)
+
+        for expr in raw_conditions:
+            conditions.append(expr)
 
         if untagged:
             conditions.append("tags = ?")
@@ -468,6 +472,7 @@ class Storage:
             raise ValueError("due_within must be a non-negative integer.")
 
         exact_filters: list[tuple[str, object]] = []
+        raw_conditions: list[str] = []
         if status is not None:
             exact_filters.append(("status = ?", status))
         if priority is not None:
@@ -479,18 +484,20 @@ class Storage:
             ref_date = self.resolve_date(as_of, field_name="date")
             ref_day = ref_date.isoformat()
             exact_filters.append(("status != ?", "done"))
+            raw_conditions.append("due_date IS NOT NULL")
             if overdue:
-                exact_filters.append(("due_date IS NOT NULL AND due_date < ?", ref_day))
+                exact_filters.append(("due_date < ?", ref_day))
             else:
                 assert due_within is not None
                 end_day = (ref_date + timedelta(days=due_within)).isoformat()
-                exact_filters.append(("due_date IS NOT NULL AND due_date >= ?", ref_day))
+                exact_filters.append(("due_date >= ?", ref_day))
                 exact_filters.append(("due_date <= ?", end_day))
 
         query, params = self._build_filtered_query(
             "SELECT id, title, priority, status, tags, due_date, created_at, completed_at FROM tasks",
             order_clauses[sort_by],
             exact_filters=exact_filters,
+            raw_conditions=raw_conditions,
             tag=tag,
             untagged=untagged,
             search=search,
