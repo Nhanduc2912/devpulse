@@ -37,6 +37,14 @@ function renderEmptyState(list, message) {
   list.replaceChildren(empty);
 }
 
+function createSummaryListItem(title, meta) {
+  const li = el("li", "item-row");
+  const main = el("div", "item-main");
+  main.append(el("p", "item-title", title), el("p", "item-meta", meta));
+  li.appendChild(main);
+  return li;
+}
+
 function createActionButton(label, className, ariaLabel, onClick) {
   const btn = el("button", className, label);
   btn.type = "button";
@@ -715,7 +723,7 @@ function renderFocusOverview(overview) {
   target.textContent = `30d: ${overview.completed_sessions} completed · ${overview.total_minutes}m total · avg ${overview.average_minutes}m · longest ${overview.longest_minutes}m`;
 }
 
-async function loadTimer() {
+function buildTimerQueryUrl() {
   const params = new URLSearchParams({ limit: "6" });
   const status = $("session-status-filter") ? $("session-status-filter").value : "";
   const linkFilter = $("session-link-filter") ? $("session-link-filter").value : "";
@@ -723,7 +731,11 @@ async function loadTimer() {
   if (status) params.set("status", status);
   if (linkFilter === "unlinked") params.set("unlinked", "true");
   if (search) params.set("search", search);
-  const timerData = await apiRequest(`/api/timer?${params.toString()}`);
+  return buildQueryPath("/api/timer", params);
+}
+
+async function loadTimer() {
+  const timerData = await apiRequest(buildTimerQueryUrl());
   renderTimer(timerData);
 }
 
@@ -794,16 +806,9 @@ function renderTagFocusInsights(tagFocus) {
     renderEmptyState(tagList, "No completed focus sessions in the last 30 days.");
     return;
   }
-  const rows = tagFocus.slice(0, 6).map((item) => {
-    const li = el("li", "item-row");
-    const main = el("div", "item-main");
-    main.append(
-      el("p", "item-title", item.tag),
-      el("p", "item-meta", `${item.minutes}m across ${item.sessions} sessions`)
-    );
-    li.appendChild(main);
-    return li;
-  });
+  const rows = tagFocus.slice(0, 6).map((item) =>
+    createSummaryListItem(item.tag, `${item.minutes}m across ${item.sessions} sessions`)
+  );
   tagList.replaceChildren(...rows);
 }
 
@@ -901,19 +906,15 @@ function renderPeriodComparison(comparison) {
     return;
   }
   const rows = metrics.map((item) => {
-    const li = el("li", "item-row");
-    const main = el("div", "item-main");
     const deltaSign = formatSignedDelta(item.delta);
     const pctStr =
       item.change_pct !== null && item.change_pct !== undefined
         ? `, ${formatSignedDelta(item.change_pct, "%")}`
         : "";
-    main.append(
-      el("p", "item-title", `${item.label}: ${item.current}`),
-      el("p", "item-meta", `prev ${item.previous} · ${deltaSign}${pctStr}`)
+    return createSummaryListItem(
+      `${item.label}: ${item.current}`,
+      `prev ${item.previous} · ${deltaSign}${pctStr}`
     );
-    li.appendChild(main);
-    return li;
   });
   compList.replaceChildren(...rows);
 }
@@ -953,16 +954,9 @@ function renderBacklogHealth(backlog) {
       meta: oldestMeta,
     },
   ];
-  const rows = entries.map((entry) => {
-    const li = el("li", "item-row");
-    const main = el("div", "item-main");
-    main.append(
-      el("p", "item-title", entry.title),
-      el("p", "item-meta", entry.meta)
-    );
-    li.appendChild(main);
-    return li;
-  });
+  const rows = entries.map((entry) =>
+    createSummaryListItem(entry.title, entry.meta)
+  );
   backlogList.replaceChildren(...rows);
 }
 
@@ -1006,29 +1000,15 @@ function renderWorkspaceSearchResults(data) {
     return;
   }
 
-  const rows = entries.slice(0, 12).map((entry) => {
-    const li = el("li", "item-row");
-    const main = el("div", "item-main");
-    main.append(
-      el("p", "item-title", `[${entry.kind}] ${entry.title}`),
-      el("p", "item-meta", entry.meta)
-    );
-    li.appendChild(main);
-    return li;
-  });
+  const rows = entries.slice(0, 12).map((entry) =>
+    createSummaryListItem(`[${entry.kind}] ${entry.title}`, entry.meta)
+  );
   list.replaceChildren(...rows);
 }
 
 async function refreshWorkspace() {
   const pill = $("server-status");
-  const sessionStatus = $("session-status-filter") ? $("session-status-filter").value : "";
-  const sessionLink = $("session-link-filter") ? $("session-link-filter").value : "";
-  const sessionSearch = $("session-search") ? $("session-search").value.trim() : "";
-  const timerParams = new URLSearchParams({ limit: "6" });
-  if (sessionStatus) timerParams.set("status", sessionStatus);
-  if (sessionLink === "unlinked") timerParams.set("unlinked", "true");
-  if (sessionSearch) timerParams.set("search", sessionSearch);
-  const timerUrl = `/api/timer?${timerParams.toString()}`;
+  const timerUrl = buildTimerQueryUrl();
   try {
     const [
       health,
