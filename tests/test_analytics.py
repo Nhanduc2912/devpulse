@@ -22,6 +22,7 @@ from devpulse.analytics import (
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
+    compute_velocity_stats,
     compute_weekday_breakdown,
     compute_weekly_stats,
 )
@@ -439,6 +440,43 @@ class AnalyticsTests(unittest.TestCase):
             compute_backlog_health(self.storage, stale_days=0)
         with self.assertRaises(ValueError):
             compute_backlog_health(self.storage, stale_days=366)
+
+    def test_compute_velocity_stats(self) -> None:
+        self._seed_dated_records()
+        # _seed_dated_records has:
+        # - Dec 14: 30m focus
+        # - Dec 16: 1 snippet
+        # - Dec 18: 1 completed task (created & completed Dec 18 => 0.0d lead), 45m focus, 1 note, 1 habit
+        # 2 weeks ending 2026-12-18:
+        # Week 1: 2026-12-05..2026-12-11 (empty)
+        # Week 2: 2026-12-12..2026-12-18
+        report = compute_velocity_stats(self.storage, weeks=2, end_date="2026-12-18")
+        self.assertEqual(report.window_weeks, 2)
+        self.assertEqual(report.start_date, "2026-12-05")
+        self.assertEqual(report.end_date, "2026-12-18")
+        self.assertEqual(len(report.weeks), 2)
+        self.assertEqual(report.total_tasks_completed, 1)
+        self.assertEqual(report.total_focus_minutes, 75)
+        self.assertEqual(report.avg_tasks_per_week, 0.5)
+        self.assertEqual(report.avg_focus_minutes_per_week, 37.5)
+
+        w1, w2 = report.weeks
+        self.assertEqual(w1.tasks_completed, 0)
+        self.assertIsNone(w1.avg_lead_days)
+        self.assertEqual(w2.week_start, "2026-12-12")
+        self.assertEqual(w2.week_end, "2026-12-18")
+        self.assertEqual(w2.tasks_completed, 1)
+        self.assertEqual(w2.focus_minutes, 75)
+        self.assertEqual(w2.notes_created, 1)
+        self.assertEqual(w2.snippets_created, 1)
+        self.assertEqual(w2.habit_checkins, 2)
+        self.assertEqual(w2.avg_lead_days, 0.0)
+        self.assertEqual(len(report.to_dict()["weeks"]), 2)
+
+        with self.assertRaises(ValueError):
+            compute_velocity_stats(self.storage, weeks=0)
+        with self.assertRaises(ValueError):
+            compute_velocity_stats(self.storage, weeks=27)
 
 
 if __name__ == "__main__":

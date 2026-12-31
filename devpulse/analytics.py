@@ -283,6 +283,46 @@ class BacklogHealth:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class VelocityWeek:
+    """Productivity throughput and lead-time metrics for a 7-day window."""
+
+    week_start: str
+    week_end: str
+    tasks_created: int
+    tasks_completed: int
+    focus_sessions: int
+    focus_minutes: int
+    notes_created: int
+    snippets_created: int
+    habit_checkins: int
+    avg_lead_days: float | None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize weekly velocity metrics to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class VelocityReport:
+    """Multi-week productivity velocity summary with per-week breakdown."""
+
+    window_weeks: int
+    start_date: str
+    end_date: str
+    total_tasks_completed: int
+    total_focus_minutes: int
+    avg_tasks_per_week: float
+    avg_focus_minutes_per_week: float
+    weeks: tuple[VelocityWeek, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize velocity report to a JSON-compatible dictionary."""
+        payload = asdict(self)
+        payload["weeks"] = [week.to_dict() for week in self.weeks]
+        return payload
+
+
 def _series_to_dict(stats: WeeklyStats | TrendStats) -> dict[str, Any]:
     payload = asdict(stats)
     payload["days"] = [day.to_dict() for day in stats.days]
@@ -937,6 +977,14 @@ def compute_period_comparison(
     )
 
 
+def _task_lead_days(task: Any) -> int | None:
+    created_day = _date_part(task.created_at)
+    completed_day = _date_part(task.completed_at)
+    if not created_day or not completed_day:
+        return None
+    return max(0, (date.fromisoformat(completed_day) - date.fromisoformat(created_day)).days)
+
+
 def compute_backlog_health(
     storage: Storage,
     stale_days: int = 14,
@@ -967,12 +1015,8 @@ def compute_backlog_health(
         created_day = _date_part(task.created_at)
         if task.status == "done":
             done_tasks += 1
-            completed_day = _date_part(task.completed_at)
-            if created_day and completed_day:
-                lead = max(
-                    0,
-                    (date.fromisoformat(completed_day) - date.fromisoformat(created_day)).days,
-                )
+            lead = _task_lead_days(task)
+            if lead is not None:
                 lead_days.append(lead)
             continue
 
@@ -1018,4 +1062,53 @@ def compute_backlog_health(
         oldest_open_days=oldest_open_days,
         oldest_open_task_id=oldest_open_task_id,
         oldest_open_task_title=oldest_open_task_title,
+    )
+
+
+def compute_velocity_stats(
+    storage: Storage,
+    weeks: int = 6,
+    end_date: str | None = None,
+) -> VelocityReport:
+    """Compute weekly throughput and lead-time velocity across N consecutive 7-day weeks."""
+    if isinstance(weeks, bool) or not isinstance(weeks, int) or weeks < 1 or weeks > 26:
+        raise ValueError("Velocity window weeks must be between 1 and 26.")
+
+    start, end, daily_items = _collect_window(storage, weeks * 7, end_date=end_date)
+    lead_by_day: dict[str, list[int]] = {}
+    for task in storage.list_tasks(status="done"):
+        completed_day = _date_part(task.completed_at)
+        lead = _task_lead_days(task)
+        if completed_day and lead is not None:
+            lead_by_day.setdefault(completed_day, []).append(lead)
+
+    week_items: list[VelocityWeek] = []
+    for idx in range(weeks):
+        chunk = daily_items[idx * 7 : (idx + 1) * 7]
+        week_leads = [
+            lead
+            for day in chunk
+            for lead in lead_by_day.get(day.date, ())
+        ]
+        avg_lead = round(sum(week_leads) / len(week_leads), 1) if week_leads else None
+        week_items.append(
+            VelocityWeek(
+                week_start=chunk[0].date,
+                week_end=chunk[-1].date,
+                avg_lead_days=avg_lead,
+                **_sum_daily_metrics(chunk),
+            )
+        )
+
+    total_tasks_completed = sum(item.tasks_completed for item in week_items)
+    total_focus_minutes = sum(item.focus_minutes for item in week_items)
+    return VelocityReport(
+        window_weeks=weeks,
+        start_date=start.isoformat(),
+        end_date=end.isoformat(),
+        total_tasks_completed=total_tasks_completed,
+        total_focus_minutes=total_focus_minutes,
+        avg_tasks_per_week=round(total_tasks_completed / weeks, 1),
+        avg_focus_minutes_per_week=round(total_focus_minutes / weeks, 1),
+        weeks=tuple(week_items),
     )
