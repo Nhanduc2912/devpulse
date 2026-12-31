@@ -326,18 +326,39 @@ class Storage:
         return cleaned
 
     @staticmethod
-    def _validate_positive_int(value: Any, message: str) -> int:
-        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+    def _validate_int_bounds(
+        value: Any,
+        message: str,
+        *,
+        min_value: int | None = None,
+        max_value: int | None = None,
+    ) -> int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(message)
+        if min_value is not None and value < min_value:
+            raise ValueError(message)
+        if max_value is not None and value > max_value:
             raise ValueError(message)
         return value
 
     @staticmethod
+    def _validate_positive_int(value: Any, message: str) -> int:
+        return Storage._validate_int_bounds(value, message, min_value=1)
+
+    @staticmethod
     def _validate_habit_target(value: Any) -> int:
-        if isinstance(value, bool) or not isinstance(value, int):
-            raise ValueError("Target per week must be an integer between 1 and 7.")
-        if value < 1 or value > 7:
-            raise ValueError("Target per week must be between 1 and 7.")
-        return value
+        return Storage._validate_int_bounds(
+            value,
+            "Target per week must be between 1 and 7.",
+            min_value=1,
+            max_value=7,
+        )
+
+    @staticmethod
+    def _resolve_sort_clause(sort_by: str, clauses: dict[str, str]) -> str:
+        if sort_by not in clauses:
+            raise ValueError(f"Invalid sort order: {sort_by}")
+        return clauses[sort_by]
 
     @staticmethod
     def _resolve_required_str(value: Any, existing: str, field_label: str) -> str:
@@ -464,16 +485,17 @@ class Storage:
                 "due_date ASC, id DESC"
             ),
         }
-        if sort_by not in order_clauses:
-            raise ValueError(f"Invalid sort order: {sort_by}")
+        order_clause = self._resolve_sort_clause(sort_by, order_clauses)
         if overdue and due_within is not None:
             raise ValueError("Cannot combine overdue and due_within filters.")
         if no_due and (overdue or due_within is not None):
             raise ValueError("Cannot combine no_due with overdue or due_within filters.")
-        if due_within is not None and (
-            isinstance(due_within, bool) or not isinstance(due_within, int) or due_within < 0
-        ):
-            raise ValueError("due_within must be a non-negative integer.")
+        if due_within is not None:
+            self._validate_int_bounds(
+                due_within,
+                "due_within must be a non-negative integer.",
+                min_value=0,
+            )
 
         exact_filters: list[tuple[str, object]] = []
         raw_conditions: list[str] = []
@@ -501,7 +523,7 @@ class Storage:
 
         query, params = self._build_filtered_query(
             "SELECT id, title, priority, status, tags, due_date, created_at, completed_at FROM tasks",
-            order_clauses[sort_by],
+            order_clause,
             exact_filters=exact_filters,
             raw_conditions=raw_conditions,
             tag=tag,
@@ -741,8 +763,7 @@ class Storage:
         until: str | None = None,
     ) -> list[FocusSession]:
         """Return recent focus sessions ordered newest first, optionally filtered."""
-        if limit <= 0:
-            raise ValueError("Limit must be positive.")
+        self._validate_positive_int(limit, "Limit must be positive.")
         if status is not None and status not in {"running", "completed", "stopped"}:
             raise ValueError(f"Invalid session status: {status}")
         if unlinked and task_id is not None:
