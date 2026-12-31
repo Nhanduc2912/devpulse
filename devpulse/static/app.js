@@ -688,8 +688,12 @@ async function loadTasks() {
   const until = $("task-until-filter") ? $("task-until-filter").value : "";
   if (status === "overdue") {
     params.set("overdue", "true");
+  } else if (status === "due_today") {
+    params.set("due_today", "true");
   } else if (status === "due_soon") {
     params.set("due_within", "7");
+  } else if (status === "stale") {
+    params.set("stale_days", "14");
   } else if (status === "no_due") {
     params.set("no_due", "true");
   } else if (status) {
@@ -727,11 +731,25 @@ function buildTimerQueryUrl() {
   const params = new URLSearchParams({ limit: "6" });
   const status = $("session-status-filter") ? $("session-status-filter").value : "";
   const linkFilter = $("session-link-filter") ? $("session-link-filter").value : "";
+  const sort = $("session-sort") ? $("session-sort").value : "";
   const search = $("session-search") ? $("session-search").value.trim() : "";
   if (status) params.set("status", status);
   if (linkFilter === "unlinked") params.set("unlinked", "true");
+  if (sort) params.set("sort", sort);
   if (search) params.set("search", search);
   return buildQueryPath("/api/timer", params);
+}
+
+function buildHabitQueryUrl() {
+  const params = new URLSearchParams();
+  const status = $("habit-status-filter") ? $("habit-status-filter").value : "";
+  if (status === "pending") params.set("pending", "true");
+  return buildQueryPath("/api/habits", params);
+}
+
+async function loadHabits() {
+  const habitsData = await apiRequest(buildHabitQueryUrl());
+  renderHabits(habitsData.habits || []);
 }
 
 async function loadTimer() {
@@ -960,13 +978,41 @@ function renderBacklogHealth(backlog) {
   backlogList.replaceChildren(...rows);
 }
 
+function renderVelocityInsights(velocity) {
+  const velocityList = $("velocity-report-list");
+  if (!velocityList) return;
+  const weeks = (velocity && velocity.weeks) || [];
+  if (weeks.length === 0) {
+    renderEmptyState(velocityList, "No velocity data available.");
+    return;
+  }
+  const rows = [
+    createSummaryListItem(
+      `Weekly Avg: ${velocity.avg_tasks_per_week} tasks · ${velocity.avg_focus_minutes_per_week}m`,
+      `${velocity.total_tasks_completed} tasks · ${velocity.total_focus_minutes}m over ${velocity.window_weeks}w`
+    ),
+    ...weeks.slice(-4).reverse().map((week) => {
+      const lead =
+        week.avg_lead_days !== null && week.avg_lead_days !== undefined
+          ? `${week.avg_lead_days}d`
+          : "-";
+      return createSummaryListItem(
+        `${week.week_start}..${week.week_end}: ${week.tasks_completed} tasks`,
+        `${week.focus_minutes}m focus · ${week.habit_checkins} habits · lead ${lead}`
+      );
+    }),
+  ];
+  velocityList.replaceChildren(...rows);
+}
+
 function renderInsights(
   priorities,
   tagFocus,
   tagActivity = [],
   weekdays = [],
   comparison = null,
-  backlog = null
+  backlog = null,
+  velocity = null
 ) {
   renderPriorityInsights(priorities);
   renderTagFocusInsights(tagFocus);
@@ -974,6 +1020,7 @@ function renderInsights(
   renderWeekdayInsights(weekdays);
   renderPeriodComparison(comparison);
   renderBacklogHealth(backlog);
+  renderVelocityInsights(velocity);
 }
 
 function renderWorkspaceSearchResults(data) {
@@ -1009,6 +1056,7 @@ function renderWorkspaceSearchResults(data) {
 async function refreshWorkspace() {
   const pill = $("server-status");
   const timerUrl = buildTimerQueryUrl();
+  const habitsUrl = buildHabitQueryUrl();
   try {
     const [
       health,
@@ -1026,12 +1074,13 @@ async function refreshWorkspace() {
       weekdaysData,
       compareData,
       backlogData,
+      velocityData,
     ] = await Promise.all([
       apiRequest("/api/health"),
       apiRequest("/api/summary"),
       apiRequest(timerUrl),
       apiRequest("/api/stats/focus-overview?days=30"),
-      apiRequest("/api/habits"),
+      apiRequest(habitsUrl),
       apiRequest("/api/tasks?status=todo"),
       apiRequest("/api/snippets/languages"),
       apiRequest("/api/tags"),
@@ -1042,6 +1091,7 @@ async function refreshWorkspace() {
       apiRequest("/api/stats/weekdays?days=30"),
       apiRequest("/api/stats/compare?days=7"),
       apiRequest("/api/stats/backlog?stale_days=14"),
+      apiRequest("/api/stats/velocity?weeks=6"),
     ]);
     populateSnippetLanguages(langsData.languages || []);
     populateTagFilters(tagsData.tags || []);
@@ -1058,7 +1108,8 @@ async function refreshWorkspace() {
       tagActivityData.items || [],
       weekdaysData.items || [],
       compareData,
-      backlogData
+      backlogData,
+      velocityData
     );
     pill.textContent = `Connected v${health.version}`;
     pill.className = "status-pill ok";
@@ -1411,6 +1462,12 @@ function wireEvents() {
   });
   $("session-link-filter").addEventListener("change", () => {
     loadTimer().catch((e) => setFeedback(e.message, true));
+  });
+  $("session-sort").addEventListener("change", () => {
+    loadTimer().catch((e) => setFeedback(e.message, true));
+  });
+  $("habit-status-filter").addEventListener("change", () => {
+    loadHabits().catch((e) => setFeedback(e.message, true));
   });
   $("session-search").addEventListener("input", () => {
     loadTimer().catch((e) => setFeedback(e.message, true));

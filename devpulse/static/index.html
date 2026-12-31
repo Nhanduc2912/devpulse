@@ -187,7 +187,9 @@
                 <option value="">All</option>
                 <option value="todo" selected>Todo</option>
                 <option value="overdue">Overdue</option>
+                <option value="due_today">Due today</option>
                 <option value="due_soon">Due soon (7d)</option>
+                <option value="stale">Stale (14d+)</option>
                 <option value="no_due">No due date</option>
                 <option value="done">Done</option>
               </select>
@@ -291,6 +293,12 @@
                 <option value="">All</option>
                 <option value="unlinked">Unlinked</option>
               </select>
+              <label for="session-sort" class="inline-label">Sort</label>
+              <select id="session-sort" name="session_sort">
+                <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
+                <option value="longest">Longest</option>
+              </select>
               <button id="clear-stopped-sessions-btn" type="button" class="btn btn-secondary btn-sm">Clear Stopped</button>
             </div>
           </div>
@@ -301,7 +309,14 @@
         <section aria-labelledby="habits-heading" class="card">
           <div class="card-header">
             <h2 id="habits-heading">Daily Habits &amp; Streaks</h2>
-            <span id="habit-count-badge" class="badge">0</span>
+            <div class="toolbar-controls">
+              <label for="habit-status-filter" class="inline-label">Show</label>
+              <select id="habit-status-filter" name="habit_status">
+                <option value="">All</option>
+                <option value="pending">Pending today</option>
+              </select>
+              <span id="habit-count-badge" class="badge">0</span>
+            </div>
           </div>
 
           <form id="habit-form" class="form-row">
@@ -443,6 +458,10 @@
         <div class="vault-col">
           <h3>Backlog Health</h3>
           <ul id="backlog-health-list" class="compact-list"></ul>
+        </div>
+        <div class="vault-col">
+          <h3>Weekly Velocity (6w)</h3>
+          <ul id="velocity-report-list" class="compact-list"></ul>
         </div>
       </div>
     </section>
