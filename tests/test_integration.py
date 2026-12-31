@@ -1231,6 +1231,110 @@ class DevPulseIntegrationTests(unittest.TestCase):
             [4],
         )
 
+    def test_velocity_triage_session_sort_and_pending_habits_round_trip(self) -> None:
+        from datetime import datetime, timezone
+
+        today_str = datetime.now(timezone.utc).date().isoformat()
+        self.assertEqual(
+            self._run("task", "add", "Stale task")[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("task", "add", "Due today task", "--due", today_str)[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("task", "add", "Completed task")[0],
+            0,
+        )
+        self.assertEqual(self._run("task", "done", "3")[0], 0)
+
+        storage = Storage(Config.from_env().db_path)
+        with storage._connect() as conn:
+            conn.execute(
+                "UPDATE tasks SET created_at = '2026-12-01T09:00:00+00:00' WHERE id = 1"
+            )
+            conn.execute(
+                "UPDATE tasks SET created_at = '2026-12-10T09:00:00+00:00', "
+                "completed_at = '2026-12-12T09:00:00+00:00' WHERE id = 3"
+            )
+
+        self.assertEqual(
+            self._run("timer", "log", "Short sprint", "--minutes", "15", "--date", "2026-12-12")[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("timer", "log", "Long sprint", "--minutes", "45", "--date", "2026-12-18")[0],
+            0,
+        )
+        self.assertEqual(self._run("habit", "add", "Checked habit")[0], 0)
+        self.assertEqual(self._run("habit", "add", "Pending habit")[0], 0)
+        self.assertEqual(self._run("habit", "check", "1", "--date", "2026-12-20")[0], 0)
+
+        code, due_today_out = self._run("task", "list", "--due-today")
+        self.assertEqual(code, 0)
+        self.assertIn("Due today task", due_today_out)
+        self.assertNotIn("Stale task", due_today_out)
+
+        code, sorted_timer = self._run("timer", "list", "--sort", "longest")
+        self.assertEqual(code, 0)
+        self.assertLess(sorted_timer.index("Long sprint"), sorted_timer.index("Short sprint"))
+
+        code, pending_cli = self._run("habit", "list", "--pending", "--as-of", "2026-12-20")
+        self.assertEqual(code, 0)
+        self.assertIn("Pending habit", pending_cli)
+        self.assertNotIn("Checked habit", pending_cli)
+
+        code, vel_json = self._run(
+            "stats",
+            "velocity",
+            "--weeks",
+            "2",
+            "--end-date",
+            "2026-12-18",
+            "--format",
+            "json",
+        )
+        self.assertEqual(code, 0)
+        vel_payload = json.loads(vel_json)
+        self.assertEqual(vel_payload["total_tasks_completed"], 1)
+        self.assertEqual(vel_payload["total_focus_minutes"], 60)
+
+        server = create_server(storage, host="127.0.0.1", port=0, quiet=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with urlopen(f"{base}/api/tasks?due_today=true", timeout=5) as resp:
+                due_tasks = json.loads(resp.read().decode("utf-8"))["tasks"]
+                self.assertEqual([t["title"] for t in due_tasks], ["Due today task"])
+
+            with urlopen(
+                f"{base}/api/tasks?stale_days=14&as_of=2026-12-20", timeout=5
+            ) as resp:
+                stale_tasks = json.loads(resp.read().decode("utf-8"))["tasks"]
+                self.assertEqual([t["title"] for t in stale_tasks], ["Stale task"])
+
+            with urlopen(f"{base}/api/timer?sort=longest", timeout=5) as resp:
+                sessions = json.loads(resp.read().decode("utf-8"))["sessions"]
+                self.assertEqual([s["duration_minutes"] for s in sessions], [45, 15])
+
+            with urlopen(f"{base}/api/habits?pending=true&as_of=2026-12-20", timeout=5) as resp:
+                pending_habits = json.loads(resp.read().decode("utf-8"))["habits"]
+                self.assertEqual([h["name"] for h in pending_habits], ["Pending habit"])
+
+            with urlopen(
+                f"{base}/api/stats/velocity?weeks=2&end_date=2026-12-18", timeout=5
+            ) as resp:
+                api_vel = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(api_vel["avg_focus_minutes_per_week"], 30.0)
+                self.assertIsNone(api_vel["weeks"][0]["avg_lead_days"])
+                self.assertEqual(api_vel["weeks"][1]["avg_lead_days"], 2.0)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
 
 if __name__ == "__main__":
     unittest.main()
