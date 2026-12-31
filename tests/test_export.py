@@ -22,6 +22,7 @@ from devpulse.analytics import (
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
+    compute_velocity_stats,
     compute_weekday_breakdown,
     compute_weekly_stats,
 )
@@ -38,6 +39,7 @@ from devpulse.export import (
     export_stats,
     export_tag_breakdown,
     export_tag_focus,
+    export_velocity_report,
     export_weekday_breakdown,
     import_snapshot,
 )
@@ -357,6 +359,27 @@ class ExportTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             export_backlog_health(health, fmt="yaml")
+
+    def test_export_velocity_report_formats(self) -> None:
+        report = compute_velocity_stats(self.storage, weeks=2, end_date="2026-12-18")
+        v_json = json.loads(export_velocity_report(report, fmt="json"))
+        self.assertEqual(v_json["window_weeks"], 2)
+        self.assertEqual(len(v_json["weeks"]), 2)
+
+        v_csv = list(csv.reader(io.StringIO(export_velocity_report(report, fmt="csv"))))
+        self.assertEqual(
+            v_csv[0][:4],
+            ["week_start", "week_end", "tasks_created", "tasks_completed"],
+        )
+        self.assertEqual(v_csv[0][-1], "avg_lead_days")
+        self.assertEqual(len(v_csv), 3)
+
+        v_md = export_velocity_report(report, fmt="md")
+        self.assertIn("# Weekly Velocity (2w:", v_md)
+        self.assertIn("Average:", v_md)
+
+        with self.assertRaises(ValueError):
+            export_velocity_report(report, fmt="toml")
 
 
 if __name__ == "__main__":

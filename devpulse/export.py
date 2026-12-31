@@ -23,6 +23,7 @@ from devpulse.analytics import (
     TagFocusSummary,
     TaskFocusSummary,
     TrendStats,
+    VelocityReport,
     WeekdayStats,
     WeeklyStats,
 )
@@ -821,6 +822,64 @@ def export_backlog_health(
             f"- Avg completion lead time: {avg_lead}",
             f"- Oldest open task: {oldest_desc}",
         ]
+        content = "\n".join(lines) + "\n"
+
+    return _write_if_requested(content, output_path)
+
+
+def export_velocity_report(
+    report: VelocityReport,
+    fmt: str = "json",
+    output_path: Path | None = None,
+) -> str:
+    """Export multi-week velocity analytics in json, csv, or md format."""
+    _validate_format(fmt)
+    if fmt == "json":
+        content = json.dumps(report.to_dict(), indent=2) + "\n"
+    elif fmt == "csv":
+        content = _rows_to_csv(
+            [
+                "week_start",
+                "week_end",
+                "tasks_created",
+                "tasks_completed",
+                "focus_sessions",
+                "focus_minutes",
+                "notes_created",
+                "snippets_created",
+                "habit_checkins",
+                "avg_lead_days",
+            ],
+            [
+                [
+                    w.week_start,
+                    w.week_end,
+                    w.tasks_created,
+                    w.tasks_completed,
+                    w.focus_sessions,
+                    w.focus_minutes,
+                    w.notes_created,
+                    w.snippets_created,
+                    w.habit_checkins,
+                    w.avg_lead_days if w.avg_lead_days is not None else "",
+                ]
+                for w in report.weeks
+            ],
+        )
+    else:
+        lines = [
+            f"# Weekly Velocity ({report.window_weeks}w: {report.start_date}..{report.end_date})",
+            "",
+            f"- Average: {report.avg_tasks_per_week} tasks/week, {report.avg_focus_minutes_per_week}m focus/week",
+            "",
+        ]
+        for w in report.weeks:
+            lead = f"{w.avg_lead_days}d" if w.avg_lead_days is not None else "-"
+            lines.append(
+                f"- {w.week_start}..{w.week_end}: {w.tasks_completed} tasks, "
+                f"{w.focus_minutes}m focus ({w.focus_sessions} sessions), "
+                f"{w.habit_checkins} habits, avg lead {lead}"
+            )
         content = "\n".join(lines) + "\n"
 
     return _write_if_requested(content, output_path)
