@@ -677,6 +677,18 @@ function formatSignedDelta(value, suffix = "") {
   return `${value > 0 ? "+" : ""}${value}${suffix}`;
 }
 
+function formatOptionalDays(days) {
+  return days !== null && days !== undefined ? `${days}d` : "-";
+}
+
+const TASK_STATUS_FILTER_PARAMS = {
+  overdue: ["overdue", "true"],
+  due_today: ["due_today", "true"],
+  due_soon: ["due_within", "7"],
+  stale: ["stale_days", "14"],
+  no_due: ["no_due", "true"],
+};
+
 async function loadTasks() {
   const params = new URLSearchParams();
   const status = $("task-status-filter").value;
@@ -686,16 +698,9 @@ async function loadTasks() {
   const sort = $("task-sort").value;
   const since = $("task-since-filter") ? $("task-since-filter").value : "";
   const until = $("task-until-filter") ? $("task-until-filter").value : "";
-  if (status === "overdue") {
-    params.set("overdue", "true");
-  } else if (status === "due_today") {
-    params.set("due_today", "true");
-  } else if (status === "due_soon") {
-    params.set("due_within", "7");
-  } else if (status === "stale") {
-    params.set("stale_days", "14");
-  } else if (status === "no_due") {
-    params.set("no_due", "true");
+  if (TASK_STATUS_FILTER_PARAMS[status]) {
+    const [key, val] = TASK_STATUS_FILTER_PARAMS[status];
+    params.set(key, val);
   } else if (status) {
     params.set("status", status);
   }
@@ -944,10 +949,7 @@ function renderBacklogHealth(backlog) {
     renderEmptyState(backlogList, "No backlog data available.");
     return;
   }
-  const avgLead =
-    backlog.avg_completion_days !== null && backlog.avg_completion_days !== undefined
-      ? `${backlog.avg_completion_days}d`
-      : "-";
+  const avgLead = formatOptionalDays(backlog.avg_completion_days);
   const oldestTitle = backlog.oldest_open_task_id
     ? `#${backlog.oldest_open_task_id} ${backlog.oldest_open_task_title}`
     : "None";
@@ -992,10 +994,7 @@ function renderVelocityInsights(velocity) {
       `${velocity.total_tasks_completed} tasks · ${velocity.total_focus_minutes}m over ${velocity.window_weeks}w`
     ),
     ...weeks.slice(-4).reverse().map((week) => {
-      const lead =
-        week.avg_lead_days !== null && week.avg_lead_days !== undefined
-          ? `${week.avg_lead_days}d`
-          : "-";
+      const lead = formatOptionalDays(week.avg_lead_days);
       return createSummaryListItem(
         `${week.week_start}..${week.week_end}: ${week.tasks_completed} tasks`,
         `${week.focus_minutes}m focus · ${week.habit_checkins} habits · lead ${lead}`
@@ -1308,6 +1307,14 @@ function wireDialogLightDismissFallback() {
   }
 }
 
+function bindFilterReload(ids, loader, eventName = "change") {
+  ids.forEach((id) => {
+    $(id).addEventListener(eventName, () => {
+      loader().catch((e) => setFeedback(e.message, true));
+    });
+  });
+}
+
 function wireEvents() {
   wireDialogLightDismissFallback();
   $("refresh-all-btn").addEventListener("click", () => {
@@ -1457,21 +1464,12 @@ function wireEvents() {
     feedback: "Focus session updated.",
   });
 
-  $("session-status-filter").addEventListener("change", () => {
-    loadTimer().catch((e) => setFeedback(e.message, true));
-  });
-  $("session-link-filter").addEventListener("change", () => {
-    loadTimer().catch((e) => setFeedback(e.message, true));
-  });
-  $("session-sort").addEventListener("change", () => {
-    loadTimer().catch((e) => setFeedback(e.message, true));
-  });
-  $("habit-status-filter").addEventListener("change", () => {
-    loadHabits().catch((e) => setFeedback(e.message, true));
-  });
-  $("session-search").addEventListener("input", () => {
-    loadTimer().catch((e) => setFeedback(e.message, true));
-  });
+  bindFilterReload(
+    ["session-status-filter", "session-link-filter", "session-sort"],
+    loadTimer
+  );
+  bindFilterReload(["habit-status-filter"], loadHabits);
+  bindFilterReload(["session-search"], loadTimer, "input");
 
   $("clear-stopped-sessions-btn").addEventListener("click", async () => {
     try {
@@ -1554,28 +1552,20 @@ function wireEvents() {
     }
   });
 
-  [
-    "task-status-filter",
-    "task-priority-filter",
-    "task-tag-filter",
-    "task-sort",
-    "task-since-filter",
-    "task-until-filter",
-  ].forEach((id) => {
-    $(id).addEventListener("change", () => loadTasks().catch((e) => setFeedback(e.message, true)));
-  });
-  $("task-search").addEventListener("input", () => {
-    loadTasks().catch((e) => setFeedback(e.message, true));
-  });
-  $("vault-search").addEventListener("input", () => {
-    loadVault().catch((e) => setFeedback(e.message, true));
-  });
-  $("snippet-lang-filter").addEventListener("change", () => {
-    loadVault().catch((e) => setFeedback(e.message, true));
-  });
-  $("vault-tag-filter").addEventListener("change", () => {
-    loadVault().catch((e) => setFeedback(e.message, true));
-  });
+  bindFilterReload(
+    [
+      "task-status-filter",
+      "task-priority-filter",
+      "task-tag-filter",
+      "task-sort",
+      "task-since-filter",
+      "task-until-filter",
+    ],
+    loadTasks
+  );
+  bindFilterReload(["task-search"], loadTasks, "input");
+  bindFilterReload(["vault-search"], loadVault, "input");
+  bindFilterReload(["snippet-lang-filter", "vault-tag-filter"], loadVault);
 
   $("timer-start-form").addEventListener("submit", async (event) => {
     event.preventDefault();
