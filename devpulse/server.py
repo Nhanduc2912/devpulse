@@ -25,6 +25,7 @@ from devpulse.analytics import (
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
+    compute_velocity_stats,
     compute_weekday_breakdown,
     compute_weekly_stats,
 )
@@ -199,6 +200,8 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             "as_of": DevPulseRequestHandler._first_param(query, "as_of"),
             "due_within": DevPulseRequestHandler._optional_int_param(query, "due_within"),
             "no_due": DevPulseRequestHandler._parse_bool_param(query, "no_due", False),
+            "due_today": DevPulseRequestHandler._parse_bool_param(query, "due_today", False),
+            "stale_days": DevPulseRequestHandler._optional_int_param(query, "stale_days"),
             **DevPulseRequestHandler._extract_tagged_filters(query),
         }
 
@@ -435,6 +438,16 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             )
             return True
 
+        if path == "/api/stats/velocity":
+            weeks = self._parse_int_param(query, "weeks", 6)
+            self._send_json(
+                HTTPStatus.OK,
+                compute_velocity_stats(
+                    self.storage, weeks=weeks, end_date=end_or_date
+                ).to_dict(),
+            )
+            return True
+
         return False
 
     def _handle_single_resource_get(
@@ -637,6 +650,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     task_id=self._optional_int_param(query, "task_id"),
                     unlinked=self._parse_bool_param(query, "unlinked", False),
                     search=self._first_param(query, "search"),
+                    sort_by=self._first_param(query, "sort") or "newest",
                     **self._extract_date_range(query),
                 )
                 self._send_json(
@@ -650,7 +664,10 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
 
             if path == "/api/habits":
                 as_of = self._first_param(query, "as_of")
-                streaks = self.storage.list_habit_streaks(as_of=as_of)
+                pending = self._parse_bool_param(query, "pending", False)
+                streaks = self.storage.list_habit_streaks(
+                    as_of=as_of, pending_only=pending
+                )
                 self._send_json(
                     HTTPStatus.OK,
                     {"habits": [self._serialize_habit_streak(item) for item in streaks]},

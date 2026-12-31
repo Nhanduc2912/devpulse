@@ -193,6 +193,15 @@ class ServerApiTests(unittest.TestCase):
         status, bad_backlog = self._request_json("/api/stats/backlog?stale_days=0")
         self.assertEqual(status, 400)
 
+        status, velocity = self._request_json("/api/stats/velocity?weeks=2")
+        self.assertEqual(status, 200)
+        self.assertEqual(velocity["window_weeks"], 2)
+        self.assertEqual(len(velocity["weeks"]), 2)
+        self.assertEqual(velocity["total_focus_minutes"], 45)
+
+        status, bad_velocity = self._request_json("/api/stats/velocity?weeks=0")
+        self.assertEqual(status, 400)
+
     def test_task_crud_and_filtering_endpoints(self) -> None:
         status, created = self._request_json(
             "/api/tasks",
@@ -261,6 +270,26 @@ class ServerApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual([t["id"] for t in due_soon["tasks"]], [task_id])
+
+        status, due_today = self._request_json(
+            "/api/tasks?due_today=true&as_of=2026-12-30"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([t["id"] for t in due_today["tasks"]], [task_id])
+
+        status, stale_empty = self._request_json(
+            "/api/tasks?stale_days=14&as_of=2026-12-30"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(stale_empty["tasks"], [])
+
+        status, bad_stale = self._request_json("/api/tasks?stale_days=0")
+        self.assertEqual(status, 400)
+
+        status, conflict_due_today = self._request_json(
+            "/api/tasks?due_today=true&overdue=true"
+        )
+        self.assertEqual(status, 400)
 
         status, bad_due_within = self._request_json("/api/tasks?due_within=-1")
         self.assertEqual(status, 400)
@@ -399,6 +428,16 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(len(filtered_timer["sessions"]), 2)
 
+        status, sorted_timer = self._request_json("/api/timer?status=completed&sort=longest")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            [s["duration_minutes"] for s in sorted_timer["sessions"]],
+            [20, 10],
+        )
+
+        status, bad_sort = self._request_json("/api/timer?sort=shortest")
+        self.assertEqual(status, 400)
+
         status, searched_timer = self._request_json("/api/timer?search=quick")
         self.assertEqual(status, 200)
         self.assertEqual([s["label"] for s in searched_timer["sessions"]], ["Quick review"])
@@ -499,6 +538,18 @@ class ServerApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(habits_list["habits"][0]["current_streak"], 1)
         self.assertEqual(habits_list["habits"][0]["weekly_checkins"], 1)
+
+        status, pending_same_day = self._request_json(
+            "/api/habits?as_of=2026-12-19&pending=true"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(pending_same_day["habits"], [])
+
+        status, pending_next_day = self._request_json(
+            "/api/habits?as_of=2026-12-20&pending=true"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(len(pending_next_day["habits"]), 1)
 
         status, single_habit = self._request_json(
             f"/api/habits/{habit_id}?as_of=2026-12-19"
