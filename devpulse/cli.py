@@ -410,12 +410,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     habit_list = habit_sub.add_parser("list", help="List tracked habits.")
-    habit_list.add_argument(
-        "--pending",
-        action="store_true",
-        help="Show only habits not yet checked in on the reference date.",
+    _add_pending_habit_options(
+        habit_list, "Show only habits not yet checked in on the reference date."
     )
-    _add_as_of_option(habit_list, "Optional reference date in YYYY-MM-DD format.")
     _add_table_option(habit_list, "Render habits as an aligned table.")
 
     habit_check = habit_sub.add_parser("check", help="Check in a habit for today or a date.")
@@ -454,12 +451,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional numeric habit ID.",
     )
-    habit_streak.add_argument(
-        "--pending",
-        action="store_true",
-        help="Show only habits not yet checked in on the reference date.",
+    _add_pending_habit_options(
+        habit_streak, "Show only habits not yet checked in on the reference date."
     )
-    _add_as_of_option(habit_streak, "Optional reference date in YYYY-MM-DD format.")
     _add_table_option(habit_streak, "Render habit streaks as an aligned table.")
 
     habit_logs = habit_sub.add_parser(
@@ -851,6 +845,17 @@ def _add_as_of_option(
         default=None,
         help=help_text,
     )
+
+
+def _add_pending_habit_options(
+    parser: argparse.ArgumentParser, pending_help: str
+) -> None:
+    parser.add_argument("--pending", action="store_true", help=pending_help)
+    _add_as_of_option(parser, "Optional reference date in YYYY-MM-DD format.")
+
+
+def _format_optional_days(days: float | int | None) -> str:
+    return f"{days}d" if days is not None else "-"
 
 
 def _add_export_options(
@@ -1992,11 +1997,7 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
-        avg_lead = (
-            f"{health.avg_completion_days}d"
-            if health.avg_completion_days is not None
-            else "-"
-        )
+        avg_lead = _format_optional_days(health.avg_completion_days)
         oldest_desc = (
             f"#{health.oldest_open_task_id} {health.oldest_open_task_title} ({health.oldest_open_days}d)"
             if health.oldest_open_task_id is not None
@@ -2061,7 +2062,7 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
                     w.notes_created,
                     w.snippets_created,
                     w.habit_checkins,
-                    f"{w.avg_lead_days}d" if w.avg_lead_days is not None else "-",
+                    _format_optional_days(w.avg_lead_days),
                 ]
                 for w in report.weeks
             ]
@@ -2071,7 +2072,7 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             )
             return 0
         for w in report.weeks:
-            lead = f"{w.avg_lead_days}d" if w.avg_lead_days is not None else "-"
+            lead = _format_optional_days(w.avg_lead_days)
             print(
                 f"  {w.week_start}..{w.week_end}: {w.tasks_completed} tasks, "
                 f"{w.focus_minutes}m focus ({w.focus_sessions} sessions), "
