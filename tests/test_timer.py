@@ -166,6 +166,22 @@ class StorageTimerTests(unittest.TestCase):
         remaining = self.storage.list_sessions(limit=10)
         self.assertEqual([s.id for s in remaining], [3, dated.id])
 
+    def test_list_sessions_sorting(self) -> None:
+        s1 = self.storage.log_session("Short sprint", duration_minutes=15)
+        s2 = self.storage.log_session("Long sprint", duration_minutes=50)
+        s3 = self.storage.log_session("Medium sprint", duration_minutes=25)
+
+        self.assertEqual(
+            [s.id for s in self.storage.list_sessions(sort_by="oldest")],
+            [s1.id, s2.id, s3.id],
+        )
+        self.assertEqual(
+            [s.id for s in self.storage.list_sessions(sort_by="longest")],
+            [s2.id, s3.id, s1.id],
+        )
+        with self.assertRaises(ValueError):
+            self.storage.list_sessions(sort_by="shortest")
+
 
 if __name__ == "__main__":
     unittest.main()

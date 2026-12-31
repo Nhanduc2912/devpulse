@@ -163,6 +163,18 @@ class StorageHabitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.list_habit_logs(habit_id=h.id, until="invalid")
 
+    def test_list_habit_streaks_pending_only(self) -> None:
+        h1 = self.storage.add_habit("Checked habit")
+        h2 = self.storage.add_habit("Pending habit")
+        self.storage.check_habit(h1.id, on_date="2026-12-20")
+
+        pending = self.storage.list_habit_streaks(as_of="2026-12-20", pending_only=True)
+        self.assertEqual([item.habit.id for item in pending], [h2.id])
+        self.assertEqual(
+            len(self.storage.list_habit_streaks(as_of="2026-12-20", pending_only=False)),
+            2,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

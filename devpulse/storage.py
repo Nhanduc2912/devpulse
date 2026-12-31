@@ -471,8 +471,10 @@ class Storage:
         since: str | None = None,
         until: str | None = None,
         no_due: bool = False,
+        due_today: bool = False,
+        stale_days: int | None = None,
     ) -> list[Task]:
-        """Return tasks filtered by status/priority/tag/untagged/search/dates/overdue/due_within/no_due and sorted."""
+        """Return tasks filtered by status/priority/tag/untagged/search/dates/due/stale filters and sorted."""
         order_clauses = {
             "newest": "ORDER BY id DESC",
             "oldest": "ORDER BY id ASC",
@@ -490,12 +492,25 @@ class Storage:
             raise ValueError("Cannot combine overdue and due_within filters.")
         if no_due and (overdue or due_within is not None):
             raise ValueError("Cannot combine no_due with overdue or due_within filters.")
+        if due_today and (overdue or due_within is not None or no_due):
+            raise ValueError(
+                "Cannot combine due_today with overdue, due_within, or no_due filters."
+            )
         if due_within is not None:
             self._validate_int_bounds(
                 due_within,
                 "due_within must be a non-negative integer.",
                 min_value=0,
             )
+        if stale_days is not None:
+            self._validate_int_bounds(
+                stale_days,
+                "Stale threshold days must be between 1 and 365.",
+                min_value=1,
+                max_value=365,
+            )
+            if status == "done":
+                raise ValueError("Cannot combine stale_days filter with status='done'.")
 
         exact_filters: list[tuple[str, object]] = []
         raw_conditions: list[str] = []
@@ -508,18 +523,26 @@ class Storage:
         self._append_date_range_filters(
             exact_filters, "SUBSTR(created_at, 1, 10)", since, until
         )
-        if overdue or due_within is not None:
+        if overdue or due_within is not None or due_today or stale_days is not None:
             ref_date = self.resolve_date(as_of, field_name="date")
             ref_day = ref_date.isoformat()
-            exact_filters.append(("status != ?", "done"))
-            raw_conditions.append("due_date IS NOT NULL")
-            if overdue:
-                exact_filters.append(("due_date < ?", ref_day))
-            else:
-                assert due_within is not None
-                end_day = (ref_date + timedelta(days=due_within)).isoformat()
-                exact_filters.append(("due_date >= ?", ref_day))
-                exact_filters.append(("due_date <= ?", end_day))
+            if overdue or due_within is not None or due_today:
+                exact_filters.append(("status != ?", "done"))
+                raw_conditions.append("due_date IS NOT NULL")
+                if overdue:
+                    exact_filters.append(("due_date < ?", ref_day))
+                elif due_today:
+                    exact_filters.append(("due_date = ?", ref_day))
+                else:
+                    assert due_within is not None
+                    end_day = (ref_date + timedelta(days=due_within)).isoformat()
+                    exact_filters.append(("due_date >= ?", ref_day))
+                    exact_filters.append(("due_date <= ?", end_day))
+            if stale_days is not None:
+                if not (overdue or due_within is not None or due_today):
+                    exact_filters.append(("status != ?", "done"))
+                stale_cutoff = (ref_date - timedelta(days=stale_days)).isoformat()
+                exact_filters.append(("SUBSTR(created_at, 1, 10) <= ?", stale_cutoff))
 
         query, params = self._build_filtered_query(
             "SELECT id, title, priority, status, tags, due_date, created_at, completed_at FROM tasks",
@@ -761,13 +784,20 @@ class Storage:
         search: str | None = None,
         since: str | None = None,
         until: str | None = None,
+        sort_by: str = "newest",
     ) -> list[FocusSession]:
-        """Return recent focus sessions ordered newest first, optionally filtered."""
+        """Return focus sessions sorted by newest, oldest, or longest duration."""
         self._validate_positive_int(limit, "Limit must be positive.")
         if status is not None and status not in {"running", "completed", "stopped"}:
             raise ValueError(f"Invalid session status: {status}")
         if unlinked and task_id is not None:
             raise ValueError("Cannot combine task_id and unlinked filters.")
+        order_clauses = {
+            "newest": "ORDER BY id DESC LIMIT ?",
+            "oldest": "ORDER BY id ASC LIMIT ?",
+            "longest": "ORDER BY duration_minutes DESC, id DESC LIMIT ?",
+        }
+        order_clause = self._resolve_sort_clause(sort_by, order_clauses)
 
         exact_filters: list[tuple[str, object]] = []
         raw_conditions: list[str] = []
@@ -783,7 +813,7 @@ class Storage:
 
         query, params = self._build_filtered_query(
             "SELECT id, label, task_id, duration_minutes, started_at, ended_at, status FROM focus_sessions",
-            "ORDER BY id DESC LIMIT ?",
+            order_clause,
             exact_filters=exact_filters,
             raw_conditions=raw_conditions,
             search=search,
@@ -1397,8 +1427,10 @@ class Storage:
         logs = self.list_habit_logs(habit_id=habit_id)
         return self._compute_habit_streak(habit, (log.logged_date for log in logs), ref_date)
 
-    def list_habit_streaks(self, as_of: str | None = None) -> list[HabitStreak]:
-        """Compute streak metrics for all tracked habits."""
+    def list_habit_streaks(
+        self, as_of: str | None = None, *, pending_only: bool = False
+    ) -> list[HabitStreak]:
+        """Compute streak metrics for all tracked habits (or only those pending on as_of)."""
         ref_date = self.resolve_date(as_of, field_name="date")
         habits = self.list_habits()
         if not habits:
@@ -1407,7 +1439,10 @@ class Storage:
         by_habit: dict[int, list[str]] = {}
         for log in logs:
             by_habit.setdefault(log.habit_id, []).append(log.logged_date)
-        return [
+        streaks = [
             self._compute_habit_streak(habit, by_habit.get(habit.id, ()), ref_date)
             for habit in habits
         ]
+        if pending_only:
+            return [item for item in streaks if not item.checked_today]
+        return streaks

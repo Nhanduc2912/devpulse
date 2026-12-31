@@ -421,6 +421,40 @@ class StorageTaskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.clear_completed_tasks(before="invalid-date")
 
+    def test_list_tasks_due_today_and_stale_filters(self) -> None:
+        stale_open = self.storage.add_task("Old open", due_date="2026-12-20")
+        fresh_due_today = self.storage.add_task("Fresh due today", due_date="2026-12-20")
+        done_today = self.storage.add_task("Done today", due_date="2026-12-20")
+        self.storage.complete_task(done_today.id)
+        self.storage.add_task("Later task", due_date="2026-12-25")
+
+        with self.storage._connect() as conn:
+            conn.execute(
+                "UPDATE tasks SET created_at = '2026-12-01T09:00:00+00:00' WHERE id = ?",
+                (stale_open.id,),
+            )
+            conn.execute(
+                "UPDATE tasks SET created_at = '2026-12-18T09:00:00+00:00' WHERE id = ?",
+                (fresh_due_today.id,),
+            )
+
+        due_today_items = self.storage.list_tasks(
+            due_today=True, as_of="2026-12-20", sort_by="oldest"
+        )
+        self.assertEqual([t.id for t in due_today_items], [stale_open.id, fresh_due_today.id])
+
+        stale_items = self.storage.list_tasks(stale_days=14, as_of="2026-12-20")
+        self.assertEqual([t.id for t in stale_items], [stale_open.id])
+
+        with self.assertRaises(ValueError):
+            self.storage.list_tasks(due_today=True, overdue=True)
+        with self.assertRaises(ValueError):
+            self.storage.list_tasks(due_today=True, no_due=True)
+        with self.assertRaises(ValueError):
+            self.storage.list_tasks(stale_days=0)
+        with self.assertRaises(ValueError):
+            self.storage.list_tasks(stale_days=14, status="done")
+
 
 if __name__ == "__main__":
     unittest.main()
