@@ -24,6 +24,7 @@ from devpulse.analytics import (
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
+    compute_velocity_stats,
     compute_weekday_breakdown,
     compute_weekly_stats,
 )
@@ -44,6 +45,7 @@ from devpulse.export import (
     export_stats,
     export_tag_breakdown,
     export_tag_focus,
+    export_velocity_report,
     export_weekday_breakdown,
     import_snapshot,
 )
@@ -124,6 +126,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-due",
         action="store_true",
         help="Show only tasks without a due date.",
+    )
+    list_cmd.add_argument(
+        "--due-today",
+        action="store_true",
+        help="Show only open tasks due today.",
+    )
+    list_cmd.add_argument(
+        "--stale",
+        nargs="?",
+        const=14,
+        type=int,
+        default=None,
+        metavar="DAYS",
+        help="Show open tasks created at least DAYS ago (default: 14).",
     )
     _add_tagged_list_options(
         list_cmd,
@@ -253,6 +269,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--unlinked",
         action="store_true",
         help="Show only sessions not linked to a task.",
+    )
+    timer_list.add_argument(
+        "--sort",
+        choices=["newest", "oldest", "longest"],
+        default="newest",
+        help="Sort order for focus sessions (default: newest).",
     )
     timer_list.add_argument(
         "--search",
@@ -388,6 +410,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     habit_list = habit_sub.add_parser("list", help="List tracked habits.")
+    habit_list.add_argument(
+        "--pending",
+        action="store_true",
+        help="Show only habits not yet checked in on the reference date.",
+    )
+    _add_as_of_option(habit_list, "Optional reference date in YYYY-MM-DD format.")
     _add_table_option(habit_list, "Render habits as an aligned table.")
 
     habit_check = habit_sub.add_parser("check", help="Check in a habit for today or a date.")
@@ -425,6 +453,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Optional numeric habit ID.",
+    )
+    habit_streak.add_argument(
+        "--pending",
+        action="store_true",
+        help="Show only habits not yet checked in on the reference date.",
     )
     _add_as_of_option(habit_streak, "Optional reference date in YYYY-MM-DD format.")
     _add_table_option(habit_streak, "Render habit streaks as an aligned table.")
@@ -575,6 +608,23 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=14,
         help="Age threshold in days for stale open tasks (1-365, default: 14).",
+    )
+
+    stats_velocity = stats_sub.add_parser(
+        "velocity", help="Show multi-week throughput and lead-time velocity."
+    )
+    stats_velocity.add_argument(
+        "--weeks",
+        type=int,
+        default=6,
+        help="Number of 7-day weeks in velocity window (1-26, default: 6).",
+    )
+    _add_end_date_option(stats_velocity)
+    _add_table_option(stats_velocity, "Render weekly velocity as an aligned table.")
+    _add_export_options(
+        stats_velocity,
+        format_help="Optional structured export format (json, csv, md).",
+        output_help="Optional output file path (used with --format).",
     )
 
     stats_export = stats_sub.add_parser("export", help="Export daily, weekly, or trend stats.")
@@ -971,6 +1021,8 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
                 since=args.since,
                 until=args.until,
                 no_due=args.no_due,
+                due_today=args.due_today,
+                stale_days=args.stale,
             )
         except ValueError as exc:
             print(f"Error: {exc}")
@@ -1139,6 +1191,7 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
                 search=args.search,
                 since=args.since,
                 until=args.until,
+                sort_by=args.sort,
             )
         except ValueError as exc:
             print(f"Error: {exc}")
@@ -1406,9 +1459,21 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
         )
         return 0
     if args.habit_action == "list":
-        habits = storage.list_habits()
+        try:
+            if args.pending:
+                habits = [
+                    item.habit
+                    for item in storage.list_habit_streaks(
+                        as_of=args.as_of, pending_only=True
+                    )
+                ]
+            else:
+                habits = storage.list_habits()
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
         if not habits:
-            print("No habits found.")
+            print("No pending habits found." if args.pending else "No habits found.")
             return 0
         if args.table:
             rows = [
@@ -1445,14 +1510,17 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
     if args.habit_action == "streak":
         try:
             if args.habit_id is not None:
-                streaks = [storage.get_habit_streak(args.habit_id, as_of=args.as_of)]
+                single = storage.get_habit_streak(args.habit_id, as_of=args.as_of)
+                streaks = [] if (args.pending and single.checked_today) else [single]
             else:
-                streaks = storage.list_habit_streaks(as_of=args.as_of)
+                streaks = storage.list_habit_streaks(
+                    as_of=args.as_of, pending_only=args.pending
+                )
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
         if not streaks:
-            print("No habits found.")
+            print("No pending habits found." if args.pending else "No habits found.")
             return 0
         if args.table:
             rows = [
@@ -1964,6 +2032,51 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             f"  Stale (>={health.stale_days}d): {health.stale_open_tasks} | "
             f"Avg lead: {avg_lead} | Oldest open: {oldest_desc}"
         )
+        return 0
+    if args.stats_action == "velocity":
+        try:
+            report = compute_velocity_stats(
+                storage, weeks=args.weeks, end_date=args.end_date
+            )
+            exported = _maybe_export_stats(
+                args, report, export_velocity_report, "velocity stats"
+            )
+            if exported is not None:
+                return exported
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        print(
+            f"Weekly Velocity ({report.window_weeks}w: {report.start_date}..{report.end_date}) "
+            f"- avg {report.avg_tasks_per_week} tasks/wk, "
+            f"{report.avg_focus_minutes_per_week}m/wk"
+        )
+        if args.table:
+            rows = [
+                [
+                    f"{w.week_start}..{w.week_end}",
+                    w.tasks_completed,
+                    w.focus_minutes,
+                    w.focus_sessions,
+                    w.notes_created,
+                    w.snippets_created,
+                    w.habit_checkins,
+                    f"{w.avg_lead_days}d" if w.avg_lead_days is not None else "-",
+                ]
+                for w in report.weeks
+            ]
+            _print_table(
+                ["Week", "Tasks", "Focus (m)", "Sessions", "Notes", "Snippets", "Habits", "Avg Lead"],
+                rows,
+            )
+            return 0
+        for w in report.weeks:
+            lead = f"{w.avg_lead_days}d" if w.avg_lead_days is not None else "-"
+            print(
+                f"  {w.week_start}..{w.week_end}: {w.tasks_completed} tasks, "
+                f"{w.focus_minutes}m focus ({w.focus_sessions} sessions), "
+                f"{w.habit_checkins} habits, avg lead {lead}"
+            )
         return 0
     if args.stats_action == "export":
         try:

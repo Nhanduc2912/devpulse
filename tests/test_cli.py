@@ -1022,6 +1022,57 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Cleared 1 completed task.", clear_all)
 
+    def test_velocity_stats_triage_session_sort_and_pending_habits(self) -> None:
+        from datetime import datetime, timezone
+
+        today_str = datetime.now(timezone.utc).date().isoformat()
+        self._run_cli("task", "add", "Due right now", "--due", today_str)
+        self._run_cli("task", "add", "Old backlog", "--due", "2099-01-01")
+        self._run_cli("timer", "log", "Short sprint", "--minutes", "15")
+        self._run_cli("timer", "log", "Deep sprint", "--minutes", "60")
+        self._run_cli("habit", "add", "Done today")
+        self._run_cli("habit", "add", "Still pending")
+        self._run_cli("habit", "check", "1")
+
+        code, due_today_out = self._run_cli("task", "list", "--due-today")
+        self.assertEqual(code, 0)
+        self.assertIn("Due right now", due_today_out)
+        self.assertNotIn("Old backlog", due_today_out)
+
+        code, bad_stale = self._run_cli("task", "list", "--stale", "0")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_stale)
+
+        code, sorted_timer = self._run_cli("timer", "list", "--sort", "longest")
+        self.assertEqual(code, 0)
+        self.assertLess(sorted_timer.index("Deep sprint"), sorted_timer.index("Short sprint"))
+
+        code, pending_list = self._run_cli("habit", "list", "--pending")
+        self.assertEqual(code, 0)
+        self.assertIn("Still pending", pending_list)
+        self.assertNotIn("Done today", pending_list)
+
+        code, pending_streak = self._run_cli("habit", "streak", "--pending", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Still pending", pending_streak)
+        self.assertNotIn("Done today", pending_streak)
+
+        code, vel_out = self._run_cli("stats", "velocity", "--weeks", "2")
+        self.assertEqual(code, 0)
+        self.assertIn("Weekly Velocity (2w:", vel_out)
+
+        code, vel_table = self._run_cli("stats", "velocity", "--weeks", "2", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Avg Lead", vel_table)
+
+        code, vel_json = self._run_cli("stats", "velocity", "--weeks", "2", "--format", "json")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(vel_json)["total_focus_minutes"], 75)
+
+        code, bad_vel = self._run_cli("stats", "velocity", "--weeks", "0")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_vel)
+
 
 if __name__ == "__main__":
     unittest.main()
