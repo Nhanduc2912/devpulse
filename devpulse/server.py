@@ -206,6 +206,18 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         }
 
     @staticmethod
+    def _extract_timer_filters(query: dict[str, list[str]]) -> dict[str, Any]:
+        return {
+            "limit": DevPulseRequestHandler._parse_positive_int_param(query, "limit", 20),
+            "status": DevPulseRequestHandler._first_param(query, "status"),
+            "task_id": DevPulseRequestHandler._optional_int_param(query, "task_id"),
+            "unlinked": DevPulseRequestHandler._parse_bool_param(query, "unlinked", False),
+            "search": DevPulseRequestHandler._first_param(query, "search"),
+            "sort_by": DevPulseRequestHandler._first_param(query, "sort") or "newest",
+            **DevPulseRequestHandler._extract_date_range(query),
+        }
+
+    @staticmethod
     def _parse_bool_param(
         query: dict[str, list[str]], key: str, default: bool = False
     ) -> bool:
@@ -369,15 +381,16 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             return True
 
         dated_window_routes = {
-            "/api/stats/trends": (compute_trend_stats, 14),
-            "/api/stats/compare": (compute_period_comparison, 7),
+            "/api/stats/trends": (compute_trend_stats, "days", 14),
+            "/api/stats/compare": (compute_period_comparison, "days", 7),
+            "/api/stats/velocity": (compute_velocity_stats, "weeks", 6),
         }
         if path in dated_window_routes:
-            fn, default_days = dated_window_routes[path]
-            days = self._parse_int_param(query, "days", default_days)
+            fn, param_key, default_count = dated_window_routes[path]
+            count = self._parse_int_param(query, param_key, default_count)
             self._send_json(
                 HTTPStatus.OK,
-                fn(self.storage, days=days, end_date=end_or_date).to_dict(),
+                fn(self.storage, **{param_key: count, "end_date": end_or_date}).to_dict(),
             )
             return True
 
@@ -434,16 +447,6 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 HTTPStatus.OK,
                 compute_backlog_health(
                     self.storage, stale_days=stale_days, as_of=as_of_or_date
-                ).to_dict(),
-            )
-            return True
-
-        if path == "/api/stats/velocity":
-            weeks = self._parse_int_param(query, "weeks", 6)
-            self._send_json(
-                HTTPStatus.OK,
-                compute_velocity_stats(
-                    self.storage, weeks=weeks, end_date=end_or_date
                 ).to_dict(),
             )
             return True
@@ -642,17 +645,8 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/timer":
-                limit = self._parse_positive_int_param(query, "limit", 20)
                 active = self.storage.get_active_session()
-                sessions = self.storage.list_sessions(
-                    limit=limit,
-                    status=self._first_param(query, "status"),
-                    task_id=self._optional_int_param(query, "task_id"),
-                    unlinked=self._parse_bool_param(query, "unlinked", False),
-                    search=self._first_param(query, "search"),
-                    sort_by=self._first_param(query, "sort") or "newest",
-                    **self._extract_date_range(query),
-                )
+                sessions = self.storage.list_sessions(**self._extract_timer_filters(query))
                 self._send_json(
                     HTTPStatus.OK,
                     {
