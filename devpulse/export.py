@@ -14,6 +14,7 @@ from devpulse.analytics import (
     ActivityDay,
     BacklogHealth,
     DailyStats,
+    FocusDistributionBucket,
     FocusOverview,
     HabitProgress,
     PeriodComparison,
@@ -535,6 +536,42 @@ def export_focus_overview(
             f"- Average / longest session: {overview.average_minutes}m / {overview.longest_minutes}m",
             f"- Task-linked / unlinked focus: {overview.linked_minutes}m / {overview.unlinked_minutes}m",
         ]
+        content = "\n".join(lines) + "\n"
+
+    return _write_if_requested(content, output_path)
+
+
+def export_focus_distribution(
+    items: Sequence[FocusDistributionBucket],
+    fmt: str = "json",
+    output_path: Path | None = None,
+) -> str:
+    """Export focus duration distribution buckets in json, csv, or md format."""
+    _validate_format(fmt)
+    if fmt == "json":
+        content = _items_to_json(items)
+    elif fmt == "csv":
+        content = _rows_to_csv(
+            ["bucket", "label", "sessions", "minutes", "session_pct", "minute_pct"],
+            [
+                [
+                    item.bucket,
+                    item.label,
+                    item.sessions,
+                    item.minutes,
+                    item.session_pct,
+                    item.minute_pct,
+                ]
+                for item in items
+            ],
+        )
+    else:
+        lines = ["# Focus Duration Distribution", ""]
+        for item in items:
+            lines.append(
+                f"- {item.label} ({item.bucket}): {item.sessions} sessions ({item.session_pct}%), "
+                f"{item.minutes}m ({item.minute_pct}%)"
+            )
         content = "\n".join(lines) + "\n"
 
     return _write_if_requested(content, output_path)

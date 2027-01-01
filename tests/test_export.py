@@ -16,6 +16,7 @@ from devpulse.analytics import (
     compute_daily_stats,
     compute_focus_by_tag,
     compute_focus_by_task,
+    compute_focus_distribution,
     compute_focus_overview,
     compute_habit_progress,
     compute_period_comparison,
@@ -29,6 +30,7 @@ from devpulse.analytics import (
 from devpulse.export import (
     export_activity_heatmap,
     export_backlog_health,
+    export_focus_distribution,
     export_focus_overview,
     export_focus_summary,
     export_habit_progress,
@@ -380,6 +382,30 @@ class ExportTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             export_velocity_report(report, fmt="toml")
+
+    def test_export_focus_distribution_formats(self) -> None:
+        self.storage.log_session("Deep block", duration_minutes=60)
+        buckets = compute_focus_distribution(self.storage)
+
+        d_json = json.loads(export_focus_distribution(buckets, fmt="json"))
+        self.assertEqual(len(d_json["items"]), 4)
+        self.assertEqual(d_json["items"][1]["bucket"], "standard")
+        self.assertEqual(d_json["items"][1]["sessions"], 1)
+        self.assertEqual(d_json["items"][3]["minutes"], 60)
+
+        d_csv = list(csv.reader(io.StringIO(export_focus_distribution(buckets, fmt="csv"))))
+        self.assertEqual(
+            d_csv[0],
+            ["bucket", "label", "sessions", "minutes", "session_pct", "minute_pct"],
+        )
+        self.assertEqual(len(d_csv), 5)
+
+        d_md = export_focus_distribution(buckets, fmt="md")
+        self.assertIn("# Focus Duration Distribution", d_md)
+        self.assertIn("- 15-29m (standard): 1 sessions", d_md)
+
+        with self.assertRaises(ValueError):
+            export_focus_distribution(buckets, fmt="xml")
 
 
 if __name__ == "__main__":
