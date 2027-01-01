@@ -18,6 +18,7 @@ from devpulse.analytics import (
     compute_daily_stats,
     compute_focus_by_tag,
     compute_focus_by_task,
+    compute_focus_distribution,
     compute_focus_overview,
     compute_habit_progress,
     compute_period_comparison,
@@ -35,6 +36,7 @@ from devpulse.export import (
     SUPPORTED_FORMATS,
     export_activity_heatmap,
     export_backlog_health,
+    export_focus_distribution,
     export_focus_overview,
     export_focus_summary,
     export_habit_progress,
@@ -104,9 +106,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     list_cmd.add_argument(
         "--sort",
-        choices=["newest", "oldest", "priority", "due"],
+        choices=["newest", "oldest", "priority", "due", "completed"],
         default="newest",
         help="Sort order for task listing.",
+    )
+    list_cmd.add_argument(
+        "--completed-since",
+        default=None,
+        help="Include tasks completed on or after YYYY-MM-DD.",
+    )
+    list_cmd.add_argument(
+        "--completed-until",
+        default=None,
+        help="Include tasks completed on or before YYYY-MM-DD.",
     )
     list_cmd.add_argument(
         "--overdue",
@@ -277,6 +289,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Sort order for focus sessions (default: newest).",
     )
     timer_list.add_argument(
+        "--min-minutes",
+        type=int,
+        default=None,
+        help="Filter focus sessions with duration at least N minutes.",
+    )
+    timer_list.add_argument(
         "--search",
         default=None,
         help="Search focus sessions by label.",
@@ -324,6 +342,12 @@ def build_parser() -> argparse.ArgumentParser:
     note_add.add_argument("--tags", default="", help="Comma-separated note tags.")
 
     note_list = note_sub.add_parser("list", help="List notes.")
+    note_list.add_argument(
+        "--sort",
+        choices=["newest", "oldest", "title"],
+        default="newest",
+        help="Sort order for note listing (default: newest).",
+    )
     _add_tagged_list_options(
         note_list,
         entity="notes",
@@ -364,6 +388,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     snippet_list = snippet_sub.add_parser("list", help="List saved snippets.")
     snippet_list.add_argument("--lang", default=None, help="Filter by language.")
+    snippet_list.add_argument(
+        "--sort",
+        choices=["newest", "oldest", "title", "language"],
+        default="newest",
+        help="Sort order for snippet listing (default: newest).",
+    )
     _add_tagged_list_options(
         snippet_list,
         entity="snippets",
@@ -422,6 +452,19 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional check-in date in YYYY-MM-DD format.",
     )
+
+    habit_check_all = habit_sub.add_parser(
+        "check-all", help="Check in all pending habits for today or a date."
+    )
+    habit_check_all.add_argument(
+        "--date",
+        default=None,
+        help="Optional check-in date in YYYY-MM-DD format.",
+    )
+
+    habit_show = habit_sub.add_parser("show", help="Show habit details and streak stats.")
+    habit_show.add_argument("habit_id", type=int, help="Numeric habit ID.")
+    _add_as_of_option(habit_show, "Optional reference date in YYYY-MM-DD format.")
 
     habit_uncheck = habit_sub.add_parser(
         "uncheck", help="Remove a habit check-in for today or a date."
@@ -521,6 +564,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--summary",
         action="store_true",
         help="Show aggregate focus session overview metrics.",
+    )
+    stats_focus.add_argument(
+        "--distribution",
+        action="store_true",
+        help="Group completed focus sessions by duration tier.",
     )
     _add_table_option(stats_focus, "Render focus breakdown as an aligned table.")
     _add_export_options(
@@ -1028,6 +1076,8 @@ def _handle_task(args: argparse.Namespace, storage: Storage) -> int:
                 no_due=args.no_due,
                 due_today=args.due_today,
                 stale_days=args.stale,
+                completed_since=args.completed_since,
+                completed_until=args.completed_until,
             )
         except ValueError as exc:
             print(f"Error: {exc}")
@@ -1197,6 +1247,7 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
                 since=args.since,
                 until=args.until,
                 sort_by=args.sort,
+                min_minutes=args.min_minutes,
             )
         except ValueError as exc:
             print(f"Error: {exc}")
@@ -1312,6 +1363,7 @@ def _handle_note(args: argparse.Namespace, storage: Storage) -> int:
                 untagged=args.untagged,
                 since=args.since,
                 until=args.until,
+                sort_by=args.sort,
             )
         except ValueError as exc:
             print(f"Error: {exc}")
@@ -1387,6 +1439,7 @@ def _handle_snippet(args: argparse.Namespace, storage: Storage) -> int:
                 untagged=args.untagged,
                 since=args.since,
                 until=args.until,
+                sort_by=args.sort,
             )
         except ValueError as exc:
             print(f"Error: {exc}")
@@ -1498,6 +1551,39 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
             return 1
         verb = "Checked in" if created else "Already checked in"
         print(f"{verb} habit #{args.habit_id} for {check_date}.")
+        return 0
+    if args.habit_action == "check-all":
+        try:
+            checked, check_date = storage.check_all_habits(on_date=args.date)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        if checked == 0:
+            print(f"No pending habits to check in for {check_date}.")
+        else:
+            noun = "habit" if checked == 1 else "habits"
+            print(f"Checked in {checked} {noun} for {check_date}.")
+        return 0
+    if args.habit_action == "show":
+        try:
+            streak = storage.get_habit_streak(args.habit_id, as_of=args.as_of)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        habit = streak.habit
+        today_flag = "yes" if streak.checked_today else "no"
+        print(f"# Habit #{habit.id}: {habit.name}")
+        print(f"Target: {habit.target_per_week}/week | Created: {habit.created_at}")
+        print(
+            f"Streak: current {streak.current_streak}d, longest {streak.longest_streak}d, "
+            f"total {streak.total_checkins}"
+        )
+        print(
+            f"This week: {streak.weekly_checkins}/{habit.target_per_week} "
+            f"(checked today: {today_flag})"
+        )
+        if streak.last_checked_date:
+            print(f"Last checked: {streak.last_checked_date}")
         return 0
     if args.habit_action == "uncheck":
         try:
@@ -1732,10 +1818,32 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             _print_stats_days_table(trends.days)
         return 0
     if args.stats_action == "focus":
-        if args.summary and args.by_tag:
-            print("Error: Cannot use --summary and --by-tag together.")
+        if sum(bool(flag) for flag in (args.summary, args.by_tag, args.distribution)) > 1:
+            print("Error: Cannot combine --summary, --by-tag, and --distribution.")
             return 1
         try:
+            if args.distribution:
+                return _run_stats_report(
+                    args,
+                    lambda: compute_focus_distribution(
+                        storage, days=args.days, end_date=args.end_date
+                    ),
+                    export_focus_distribution,
+                    "focus distribution",
+                    headers=["Tier", "Range", "Sessions", "Share", "Minutes", "Time Share"],
+                    row_builder=lambda item: [
+                        item.bucket,
+                        item.label,
+                        item.sessions,
+                        f"{item.session_pct}%",
+                        item.minutes,
+                        f"{item.minute_pct}%",
+                    ],
+                    line_builder=lambda item: (
+                        f"{item.label} ({item.bucket}): {item.sessions} sessions ({item.session_pct}%), "
+                        f"{item.minutes}m ({item.minute_pct}%)"
+                    ),
+                )
             if args.summary:
                 overview = compute_focus_overview(
                     storage, days=args.days, end_date=args.end_date

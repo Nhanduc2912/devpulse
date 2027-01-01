@@ -1073,6 +1073,86 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Error:", bad_vel)
 
+    def test_focus_distribution_vault_sort_habit_show_and_check_all_cli(self) -> None:
+        self._run_cli("task", "add", "First completed")
+        self._run_cli("task", "add", "Second completed")
+        self._run_cli("task", "done", "1")
+        self._run_cli("task", "done", "2")
+
+        code, comp_out = self._run_cli(
+            "task",
+            "list",
+            "--completed-since",
+            "2020-01-01",
+            "--sort",
+            "completed",
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Second completed", comp_out)
+
+        code, bad_comp = self._run_cli(
+            "task", "list", "--completed-since", "2026-12-01", "--status", "todo"
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_comp)
+
+        self._run_cli("timer", "log", "Quick note", "--minutes", "10")
+        self._run_cli("timer", "log", "Deep session", "--minutes", "60")
+
+        code, min_out = self._run_cli("timer", "list", "--min-minutes", "30")
+        self.assertEqual(code, 0)
+        self.assertIn("Deep session", min_out)
+        self.assertNotIn("Quick note", min_out)
+
+        code, dist_out = self._run_cli("stats", "focus", "--distribution")
+        self.assertEqual(code, 0)
+        self.assertIn("<15m (quick): 1 sessions", dist_out)
+        self.assertIn("60m+ (deep): 1 sessions", dist_out)
+
+        code, dist_tbl = self._run_cli("stats", "focus", "--distribution", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Time Share", dist_tbl)
+
+        code, dist_json = self._run_cli("stats", "focus", "--distribution", "--format", "json")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(json.loads(dist_json)["items"]), 4)
+
+        code, conflict_focus = self._run_cli("stats", "focus", "--summary", "--distribution")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", conflict_focus)
+
+        self._run_cli("note", "add", "Zebra memo")
+        self._run_cli("note", "add", "Alpha memo")
+        code, note_sorted = self._run_cli("note", "list", "--sort", "title")
+        self.assertEqual(code, 0)
+        self.assertLess(note_sorted.index("Alpha memo"), note_sorted.index("Zebra memo"))
+
+        self._run_cli("snippet", "add", "Zebra snip", "--lang", "python", "--code", "z = 1")
+        self._run_cli("snippet", "add", "Alpha snip", "--lang", "bash", "--code", "echo a")
+        code, snip_sorted = self._run_cli("snippet", "list", "--sort", "language")
+        self.assertEqual(code, 0)
+        self.assertLess(snip_sorted.index("Alpha snip"), snip_sorted.index("Zebra snip"))
+
+        self._run_cli("habit", "add", "Code daily", "--target", "5")
+        self._run_cli("habit", "add", "Read docs", "--target", "4")
+        code, check_all_out = self._run_cli("habit", "check-all", "--date", "2026-12-20")
+        self.assertEqual(code, 0)
+        self.assertIn("Checked in 2 habits for 2026-12-20.", check_all_out)
+
+        code, check_again = self._run_cli("habit", "check-all", "--date", "2026-12-20")
+        self.assertEqual(code, 0)
+        self.assertIn("No pending habits to check in for 2026-12-20.", check_again)
+
+        code, show_out = self._run_cli("habit", "show", "1", "--as-of", "2026-12-20")
+        self.assertEqual(code, 0)
+        self.assertIn("# Habit #1: Code daily", show_out)
+        self.assertIn("Target: 5/week", show_out)
+        self.assertIn("Last checked: 2026-12-20", show_out)
+
+        code, missing_show = self._run_cli("habit", "show", "999")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", missing_show)
+
 
 if __name__ == "__main__":
     unittest.main()
