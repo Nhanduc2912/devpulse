@@ -167,6 +167,22 @@ class FocusOverview:
 
 
 @dataclass(frozen=True)
+class FocusDistributionBucket:
+    """Completed focus session volume and percentage share within a duration tier."""
+
+    bucket: str
+    label: str
+    sessions: int
+    minutes: int
+    session_pct: float
+    minute_pct: float
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize focus distribution bucket to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
+@dataclass(frozen=True)
 class ActivityDay:
     """Daily productivity event count and quantized heatmap level (0-4)."""
 
@@ -333,6 +349,10 @@ def _resolve_date(raw_date: str | None) -> date:
     return Storage.resolve_date(raw_date, field_name="date")
 
 
+def _validate_window_int(value: int, message: str, *, max_value: int) -> int:
+    return Storage._validate_int_bounds(value, message, min_value=1, max_value=max_value)
+
+
 def _date_part(iso_timestamp: str | None) -> str | None:
     if not iso_timestamp or len(iso_timestamp) < 10:
         return None
@@ -439,8 +459,7 @@ def compute_trend_stats(
     storage: Storage, days: int = 14, end_date: str | None = None
 ) -> TrendStats:
     """Compute daily productivity trend series over 1..90 days ending on end_date."""
-    if days < 1 or days > 90:
-        raise ValueError("Trend window days must be between 1 and 90.")
+    _validate_window_int(days, "Trend window days must be between 1 and 90.", max_value=90)
     start, end, daily_items = _collect_window(storage, days, end_date=end_date)
     return TrendStats(
         window_days=days,
@@ -457,8 +476,7 @@ def _resolve_focus_window_bounds(
 ) -> tuple[str | None, str | None]:
     if days is None:
         return None, None
-    if days < 1 or days > 365:
-        raise ValueError("Focus window days must be between 1 and 365.")
+    _validate_window_int(days, "Focus window days must be between 1 and 365.", max_value=365)
     end = _resolve_date(end_date)
     start = end - timedelta(days=days - 1)
     return start.isoformat(), end.isoformat()
@@ -528,6 +546,49 @@ def compute_focus_overview(
         unlinked_minutes=unlinked_minutes,
         active_days=len(active_days),
     )
+
+
+_FOCUS_DISTRIBUTION_TIERS: tuple[tuple[str, str, int, int | None], ...] = (
+    ("quick", "<15m", 0, 14),
+    ("standard", "15-29m", 15, 29),
+    ("focus", "30-59m", 30, 59),
+    ("deep", "60m+", 60, None),
+)
+
+
+def compute_focus_distribution(
+    storage: Storage,
+    days: int | None = None,
+    end_date: str | None = None,
+) -> list[FocusDistributionBucket]:
+    """Group completed focus sessions into duration tiers with session and minute shares."""
+    sessions = _completed_sessions_in_window(storage, days=days, end_date=end_date)
+    counts = {key: [0, 0] for key, _, _, _ in _FOCUS_DISTRIBUTION_TIERS}
+    for session in sessions:
+        mins = session.duration_minutes
+        for key, _, low, high in _FOCUS_DISTRIBUTION_TIERS:
+            if mins >= low and (high is None or mins <= high):
+                counts[key][0] += 1
+                counts[key][1] += mins
+                break
+
+    total_sessions = len(sessions)
+    total_minutes = sum(s.duration_minutes for s in sessions)
+    return [
+        FocusDistributionBucket(
+            bucket=key,
+            label=label,
+            sessions=counts[key][0],
+            minutes=counts[key][1],
+            session_pct=round((counts[key][0] / total_sessions) * 100, 1)
+            if total_sessions
+            else 0.0,
+            minute_pct=round((counts[key][1] / total_minutes) * 100, 1)
+            if total_minutes
+            else 0.0,
+        )
+        for key, label, _, _ in _FOCUS_DISTRIBUTION_TIERS
+    ]
 
 
 def compute_focus_by_task(
@@ -783,8 +844,7 @@ def compute_activity_heatmap(
     end_date: str | None = None,
 ) -> list[ActivityDay]:
     """Compute per-day activity counts and 0-4 intensity levels over 1..365 days."""
-    if days < 1 or days > 365:
-        raise ValueError("Activity window days must be between 1 and 365.")
+    _validate_window_int(days, "Activity window days must be between 1 and 365.", max_value=365)
     _, _, daily_items = _collect_window(storage, days, end_date=end_date)
     totals = [
         d.tasks_completed
@@ -834,8 +894,7 @@ def compute_weekday_breakdown(
     end_date: str | None = None,
 ) -> list[WeekdayStats]:
     """Aggregate completed tasks, focus, vault activity, and habits by weekday."""
-    if days < 1 or days > 365:
-        raise ValueError("Weekday window days must be between 1 and 365.")
+    _validate_window_int(days, "Weekday window days must be between 1 and 365.", max_value=365)
     _, _, daily_items = _collect_window(storage, days, end_date=end_date)
     buckets = [[0, 0, 0, 0, 0, 0] for _ in range(7)]
     for day in daily_items:
@@ -941,8 +1000,7 @@ def compute_period_comparison(
     end_date: str | None = None,
 ) -> PeriodComparison:
     """Compare productivity metrics across the last N days vs the prior N days."""
-    if days < 1 or days > 90:
-        raise ValueError("Comparison window days must be between 1 and 90.")
+    _validate_window_int(days, "Comparison window days must be between 1 and 90.", max_value=90)
 
     cur_start, cur_end, cur_days = _collect_window(storage, days, end_date=end_date)
     prev_end_date = (cur_start - timedelta(days=1)).isoformat()

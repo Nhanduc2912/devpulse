@@ -16,6 +16,7 @@ from devpulse.analytics import (
     compute_daily_stats,
     compute_focus_by_tag,
     compute_focus_by_task,
+    compute_focus_distribution,
     compute_focus_overview,
     compute_habit_progress,
     compute_period_comparison,
@@ -477,6 +478,44 @@ class AnalyticsTests(unittest.TestCase):
             compute_velocity_stats(self.storage, weeks=0)
         with self.assertRaises(ValueError):
             compute_velocity_stats(self.storage, weeks=27)
+
+    def test_compute_focus_distribution(self) -> None:
+        empty = compute_focus_distribution(self.storage)
+        self.assertEqual([b.bucket for b in empty], ["quick", "standard", "focus", "deep"])
+        self.assertTrue(all(b.sessions == 0 and b.minute_pct == 0.0 for b in empty))
+
+        self.storage.log_session("Warmup", duration_minutes=10, on_date="2026-12-18")
+        self.storage.log_session("Pomodoro", duration_minutes=25, on_date="2026-12-18")
+        self.storage.log_session("Deep block", duration_minutes=45, on_date="2026-12-16")
+        self.storage.log_session("Marathon", duration_minutes=70, on_date="2026-12-01")
+        self.storage.start_timer("Aborted", duration_minutes=20)
+        self.storage.stop_timer(completed=False)
+
+        all_buckets = {
+            b.bucket: b for b in compute_focus_distribution(self.storage)
+        }
+        self.assertEqual(all_buckets["quick"].sessions, 1)
+        self.assertEqual(all_buckets["quick"].minutes, 10)
+        self.assertEqual(all_buckets["standard"].sessions, 1)
+        self.assertEqual(all_buckets["focus"].sessions, 1)
+        self.assertEqual(all_buckets["deep"].sessions, 1)
+        self.assertEqual(all_buckets["deep"].minutes, 70)
+        self.assertEqual(all_buckets["quick"].session_pct, 25.0)
+        self.assertEqual(all_buckets["deep"].to_dict()["label"], "60m+")
+
+        windowed = {
+            b.bucket: b
+            for b in compute_focus_distribution(
+                self.storage, days=7, end_date="2026-12-18"
+            )
+        }
+        self.assertEqual(windowed["deep"].sessions, 0)
+        self.assertEqual(windowed["focus"].minutes, 45)
+
+        with self.assertRaises(ValueError):
+            compute_focus_distribution(self.storage, days=0)
+        with self.assertRaises(ValueError):
+            compute_focus_distribution(self.storage, days=True)
 
 
 if __name__ == "__main__":
