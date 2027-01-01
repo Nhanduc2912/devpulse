@@ -898,6 +898,11 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn('id="snippet-lang-filter"', html)
             self.assertIn('id="priority-breakdown-list"', html)
             self.assertIn('id="tag-focus-list"', html)
+            self.assertIn('id="focus-distribution-list"', html)
+            self.assertIn('id="session-min-minutes"', html)
+            self.assertIn('id="check-all-habits-btn"', html)
+            self.assertIn('id="vault-sort"', html)
+            self.assertIn('value="completed"', html)
             self.assertIn('id="workspace-search-form"', html)
             self.assertIn('id="tag-activity-list"', html)
             self.assertIn('id="tag-rename-form"', html)
@@ -995,6 +1000,10 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn("/api/stats/compare", js)
             self.assertIn("session-search", js)
             self.assertIn("__untagged__", js)
+            self.assertIn("/api/stats/focus-distribution", js)
+            self.assertIn("/api/habits/check-all", js)
+            self.assertIn("session-min-minutes", js)
+            self.assertIn("vault-sort", js)
 
     def test_export_endpoint_formats(self) -> None:
         self.storage.add_task("Export via HTTP")

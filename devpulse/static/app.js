@@ -737,10 +737,12 @@ function buildTimerQueryUrl() {
   const status = $("session-status-filter") ? $("session-status-filter").value : "";
   const linkFilter = $("session-link-filter") ? $("session-link-filter").value : "";
   const sort = $("session-sort") ? $("session-sort").value : "";
+  const minMinutes = $("session-min-minutes") ? $("session-min-minutes").value : "";
   const search = $("session-search") ? $("session-search").value.trim() : "";
   if (status) params.set("status", status);
   if (linkFilter === "unlinked") params.set("unlinked", "true");
   if (sort) params.set("sort", sort);
+  if (minMinutes) params.set("min_minutes", minMinutes);
   if (search) params.set("search", search);
   return buildQueryPath("/api/timer", params);
 }
@@ -766,8 +768,10 @@ async function loadVault() {
   const search = $("vault-search") ? $("vault-search").value.trim() : "";
   const lang = $("snippet-lang-filter") ? $("snippet-lang-filter").value : "";
   const tag = $("vault-tag-filter") ? $("vault-tag-filter").value : "";
+  const sort = $("vault-sort") ? $("vault-sort").value : "";
   const noteParams = new URLSearchParams();
   if (search) noteParams.set("search", search);
+  if (sort) noteParams.set("sort", sort);
   appendTagFilterParams(noteParams, tag);
   const snipParams = new URLSearchParams(noteParams);
   if (lang) snipParams.set("lang", lang);
@@ -1004,6 +1008,32 @@ function renderVelocityInsights(velocity) {
   velocityList.replaceChildren(...rows);
 }
 
+function renderFocusDistribution(buckets) {
+  const distList = $("focus-distribution-list");
+  if (!distList) return;
+  const items = buckets || [];
+  if (items.length === 0 || items.every((item) => item.sessions === 0)) {
+    renderEmptyState(distList, "No completed focus sessions in the last 30 days.");
+    return;
+  }
+  const rows = items.map((item) => {
+    const li = el("li", "item-row");
+    const main = el("div", "item-main");
+    const bar = el("progress", "habit-progress");
+    bar.max = 100;
+    bar.value = item.minute_pct;
+    bar.setAttribute("aria-label", `${item.label} ${item.minute_pct}% focus time`);
+    main.append(
+      el("p", "item-title", `${item.label}: ${item.sessions} sessions`),
+      el("p", "item-meta", `${item.minutes}m (${item.minute_pct}% time · ${item.session_pct}% sessions)`),
+      bar
+    );
+    li.appendChild(main);
+    return li;
+  });
+  distList.replaceChildren(...rows);
+}
+
 function renderInsights(
   priorities,
   tagFocus,
@@ -1011,7 +1041,8 @@ function renderInsights(
   weekdays = [],
   comparison = null,
   backlog = null,
-  velocity = null
+  velocity = null,
+  focusDistribution = []
 ) {
   renderPriorityInsights(priorities);
   renderTagFocusInsights(tagFocus);
@@ -1020,6 +1051,7 @@ function renderInsights(
   renderPeriodComparison(comparison);
   renderBacklogHealth(backlog);
   renderVelocityInsights(velocity);
+  renderFocusDistribution(focusDistribution);
 }
 
 function renderWorkspaceSearchResults(data) {
@@ -1074,6 +1106,7 @@ async function refreshWorkspace() {
       compareData,
       backlogData,
       velocityData,
+      focusDistData,
     ] = await Promise.all([
       apiRequest("/api/health"),
       apiRequest("/api/summary"),
@@ -1091,6 +1124,7 @@ async function refreshWorkspace() {
       apiRequest("/api/stats/compare?days=7"),
       apiRequest("/api/stats/backlog?stale_days=14"),
       apiRequest("/api/stats/velocity?weeks=6"),
+      apiRequest("/api/stats/focus-distribution?days=30"),
     ]);
     populateSnippetLanguages(langsData.languages || []);
     populateTagFilters(tagsData.tags || []);
@@ -1108,7 +1142,8 @@ async function refreshWorkspace() {
       weekdaysData.items || [],
       compareData,
       backlogData,
-      velocityData
+      velocityData,
+      focusDistData.items || []
     );
     pill.textContent = `Connected v${health.version}`;
     pill.className = "status-pill ok";
@@ -1465,11 +1500,26 @@ function wireEvents() {
   });
 
   bindFilterReload(
-    ["session-status-filter", "session-link-filter", "session-sort"],
+    ["session-status-filter", "session-link-filter", "session-sort", "session-min-minutes"],
     loadTimer
   );
   bindFilterReload(["habit-status-filter"], loadHabits);
   bindFilterReload(["session-search"], loadTimer, "input");
+
+  $("check-all-habits-btn").addEventListener("click", async () => {
+    try {
+      const result = await apiRequest("/api/habits/check-all", { method: "POST", body: {} });
+      const checked = result.checked ?? 0;
+      setFeedback(
+        checked === 0
+          ? "No pending habits to check in today."
+          : `Checked in ${checked} ${checked === 1 ? "habit" : "habits"} for ${result.date}.`
+      );
+      await refreshWorkspace();
+    } catch (err) {
+      setFeedback(err.message, true);
+    }
+  });
 
   $("clear-stopped-sessions-btn").addEventListener("click", async () => {
     try {
@@ -1565,7 +1615,7 @@ function wireEvents() {
   );
   bindFilterReload(["task-search"], loadTasks, "input");
   bindFilterReload(["vault-search"], loadVault, "input");
-  bindFilterReload(["snippet-lang-filter", "vault-tag-filter"], loadVault);
+  bindFilterReload(["snippet-lang-filter", "vault-tag-filter", "vault-sort"], loadVault);
 
   $("timer-start-form").addEventListener("submit", async (event) => {
     event.preventDefault();

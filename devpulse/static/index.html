@@ -216,6 +216,7 @@
                 <option value="oldest">Oldest</option>
                 <option value="priority">Priority</option>
                 <option value="due">Due date</option>
+                <option value="completed">Recently completed</option>
               </select>
             </div>
             <div class="field">
@@ -299,6 +300,13 @@
                 <option value="oldest">Oldest</option>
                 <option value="longest">Longest</option>
               </select>
+              <label for="session-min-minutes" class="inline-label">Min</label>
+              <select id="session-min-minutes" name="session_min_minutes">
+                <option value="">Any</option>
+                <option value="15">15m+</option>
+                <option value="30">30m+</option>
+                <option value="60">60m+</option>
+              </select>
               <button id="clear-stopped-sessions-btn" type="button" class="btn btn-secondary btn-sm">Clear Stopped</button>
             </div>
           </div>
@@ -315,6 +323,7 @@
                 <option value="">All</option>
                 <option value="pending">Pending today</option>
               </select>
+              <button id="check-all-habits-btn" type="button" class="btn btn-secondary btn-sm">Check All</button>
               <span id="habit-count-badge" class="badge">0</span>
             </div>
           </div>
@@ -351,6 +360,12 @@
           <label for="vault-tag-filter" class="inline-label">Tag</label>
           <select id="vault-tag-filter" name="vault_tag">
             <option value="">All tags</option>
+          </select>
+          <label for="vault-sort" class="inline-label">Sort</label>
+          <select id="vault-sort" name="vault_sort">
+            <option value="newest">Newest</option>
+            <option value="oldest">Oldest</option>
+            <option value="title">Title</option>
           </select>
           <button id="export-json-btn" type="button" class="btn btn-secondary">Export JSON</button>
           <button id="export-csv-btn" type="button" class="btn btn-secondary">Export CSV</button>
@@ -462,6 +477,10 @@
         <div class="vault-col">
           <h3>Weekly Velocity (6w)</h3>
           <ul id="velocity-report-list" class="compact-list"></ul>
+        </div>
+        <div class="vault-col">
+          <h3>Focus Distribution (30d)</h3>
+          <ul id="focus-distribution-list" class="compact-list"></ul>
         </div>
       </div>
     </section>
