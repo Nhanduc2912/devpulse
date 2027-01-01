@@ -797,6 +797,87 @@ class ServerApiTests(unittest.TestCase):
         status, bad_search = self._request_json("/api/search")
         self.assertEqual(status, 400)
 
+    def test_focus_distribution_habit_check_all_and_filter_extensions(self) -> None:
+        t1 = self.storage.add_task("First done")
+        t2 = self.storage.add_task("Second done")
+        self.storage.complete_task(t1.id)
+        self.storage.complete_task(t2.id)
+        with self.storage._connect() as conn:
+            conn.execute(
+                "UPDATE tasks SET completed_at = '2026-12-05T10:00:00+00:00' WHERE id = ?",
+                (t1.id,),
+            )
+            conn.execute(
+                "UPDATE tasks SET completed_at = '2026-12-20T10:00:00+00:00' WHERE id = ?",
+                (t2.id,),
+            )
+
+        status, comp_tasks = self._request_json(
+            "/api/tasks?completed_since=2026-12-10&sort=completed"
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual([t["id"] for t in comp_tasks["tasks"]], [t2.id])
+
+        status, bad_comp = self._request_json(
+            "/api/tasks?completed_since=2026-12-10&status=todo"
+        )
+        self.assertEqual(status, 400)
+
+        self.storage.log_session("Short sprint", duration_minutes=10, on_date="2026-12-20")
+        self.storage.log_session("Deep sprint", duration_minutes=60, on_date="2026-12-20")
+        status, min_timer = self._request_json("/api/timer?min_minutes=30")
+        self.assertEqual(status, 200)
+        self.assertEqual([s["label"] for s in min_timer["sessions"]], ["Deep sprint"])
+
+        status, bad_min_timer = self._request_json("/api/timer?min_minutes=0")
+        self.assertEqual(status, 400)
+
+        status, dist = self._request_json(
+            "/api/stats/focus-distribution?days=7&end_date=2026-12-20"
+        )
+        self.assertEqual(status, 200)
+        buckets = {item["bucket"]: item for item in dist["items"]}
+        self.assertEqual(buckets["quick"]["sessions"], 1)
+        self.assertEqual(buckets["deep"]["minutes"], 60)
+
+        status, bad_dist = self._request_json("/api/stats/focus-distribution?days=0")
+        self.assertEqual(status, 400)
+
+        self.storage.add_note("Zebra note")
+        self.storage.add_note("Alpha note")
+        status, sorted_notes = self._request_json("/api/notes?sort=title")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            [n["title"] for n in sorted_notes["notes"]],
+            ["Alpha note", "Zebra note"],
+        )
+
+        self.storage.add_snippet("Zebra snip", "python", "z = 1")
+        self.storage.add_snippet("Alpha snip", "bash", "echo a")
+        status, sorted_snips = self._request_json("/api/snippets?sort=language")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            [s["title"] for s in sorted_snips["snippets"]],
+            ["Alpha snip", "Zebra snip"],
+        )
+
+        status, bad_sort = self._request_json("/api/notes?sort=invalid")
+        self.assertEqual(status, 400)
+
+        self.storage.add_habit("Habit one")
+        self.storage.add_habit("Habit two")
+        status, check_all = self._request_json(
+            "/api/habits/check-all", method="POST", body={"date": "2026-12-20"}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(check_all["checked"], 2)
+        self.assertEqual(check_all["date"], "2026-12-20")
+
+        status, bad_check_all = self._request_json(
+            "/api/habits/check-all", method="POST", body={"date": "bad-date"}
+        )
+        self.assertEqual(status, 400)
+
     def test_dashboard_html_and_css_assets(self) -> None:
         with urlopen(f"{self.base_url}/", timeout=5) as resp:
             self.assertEqual(resp.status, 200)

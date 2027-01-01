@@ -19,6 +19,7 @@ from devpulse.analytics import (
     compute_daily_stats,
     compute_focus_by_tag,
     compute_focus_by_task,
+    compute_focus_distribution,
     compute_focus_overview,
     compute_habit_progress,
     compute_period_comparison,
@@ -202,6 +203,8 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             "no_due": DevPulseRequestHandler._parse_bool_param(query, "no_due", False),
             "due_today": DevPulseRequestHandler._parse_bool_param(query, "due_today", False),
             "stale_days": DevPulseRequestHandler._optional_int_param(query, "stale_days"),
+            "completed_since": DevPulseRequestHandler._first_param(query, "completed_since"),
+            "completed_until": DevPulseRequestHandler._first_param(query, "completed_until"),
             **DevPulseRequestHandler._extract_tagged_filters(query),
         }
 
@@ -214,6 +217,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             "unlinked": DevPulseRequestHandler._parse_bool_param(query, "unlinked", False),
             "search": DevPulseRequestHandler._first_param(query, "search"),
             "sort_by": DevPulseRequestHandler._first_param(query, "sort") or "newest",
+            "min_minutes": DevPulseRequestHandler._optional_int_param(query, "min_minutes"),
             **DevPulseRequestHandler._extract_date_range(query),
         }
 
@@ -420,6 +424,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         focus_routes = {
             "/api/stats/focus-by-task": compute_focus_by_task,
             "/api/stats/focus-by-tag": compute_focus_by_tag,
+            "/api/stats/focus-distribution": compute_focus_distribution,
             "/api/stats/tags": compute_tag_breakdown,
         }
         if path in focus_routes:
@@ -669,7 +674,10 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/notes":
-                notes = self.storage.list_notes(**self._extract_tagged_filters(query))
+                notes = self.storage.list_notes(
+                    sort_by=self._first_param(query, "sort") or "newest",
+                    **self._extract_tagged_filters(query),
+                )
                 self._send_json(
                     HTTPStatus.OK,
                     {"notes": [asdict(note) for note in notes]},
@@ -680,6 +688,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 snippets = self.storage.list_snippets(
                     language=self._first_param(query, "lang")
                     or self._first_param(query, "language"),
+                    sort_by=self._first_param(query, "sort") or "newest",
                     **self._extract_tagged_filters(query),
                 )
                 self._send_json(
@@ -821,6 +830,15 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                     target_per_week=7 if target is None else target,
                 )
                 self._send_json(HTTPStatus.CREATED, {"habit": asdict(habit)})
+                return
+
+            if path == "/api/habits/check-all":
+                data = self._read_json_body()
+                on_date = self._optional_str(data, "date")
+                checked, check_date = self.storage.check_all_habits(on_date=on_date)
+                self._send_json(
+                    HTTPStatus.OK, {"checked": checked, "date": check_date}
+                )
                 return
 
             habit_match = self._parse_resource_path(path, "habits")
