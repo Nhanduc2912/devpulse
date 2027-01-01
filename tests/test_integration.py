@@ -1335,6 +1335,155 @@ class DevPulseIntegrationTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=2)
 
+    def test_focus_distribution_habit_check_all_vault_sort_and_query_filters_round_trip(
+        self,
+    ) -> None:
+        self.assertEqual(self._run("task", "add", "Alpha done")[0], 0)
+        self.assertEqual(self._run("task", "add", "Beta done")[0], 0)
+        self.assertEqual(self._run("task", "done", "1")[0], 0)
+        self.assertEqual(self._run("task", "done", "2")[0], 0)
+
+        storage = Storage(Config.from_env().db_path)
+        with storage._connect() as conn:
+            conn.execute(
+                "UPDATE tasks SET completed_at = '2026-12-05T10:00:00+00:00' WHERE id = 1"
+            )
+            conn.execute(
+                "UPDATE tasks SET completed_at = '2026-12-20T10:00:00+00:00' WHERE id = 2"
+            )
+
+        self.assertEqual(
+            self._run("timer", "log", "Quick check", "--minutes", "10", "--date", "2026-12-20")[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("timer", "log", "Standard block", "--minutes", "25", "--date", "2026-12-20")[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("timer", "log", "Deep work", "--minutes", "60", "--date", "2026-12-20")[0],
+            0,
+        )
+        self.assertEqual(self._run("note", "add", "Zebra memo")[0], 0)
+        self.assertEqual(self._run("note", "add", "Alpha memo")[0], 0)
+        self.assertEqual(
+            self._run("snippet", "add", "Zebra snip", "--lang", "python", "--code", "z = 1")[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("snippet", "add", "Alpha snip", "--lang", "bash", "--code", "echo a")[0],
+            0,
+        )
+        self.assertEqual(self._run("habit", "add", "Daily review", "--target", "5")[0], 0)
+        self.assertEqual(self._run("habit", "add", "Daily tests", "--target", "5")[0], 0)
+
+        code, comp_out = self._run(
+            "task",
+            "list",
+            "--completed-since",
+            "2026-12-10",
+            "--completed-until",
+            "2026-12-25",
+            "--sort",
+            "completed",
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Beta done", comp_out)
+        self.assertNotIn("Alpha done", comp_out)
+
+        code, min_out = self._run("timer", "list", "--min-minutes", "25")
+        self.assertEqual(code, 0)
+        self.assertIn("Deep work", min_out)
+        self.assertIn("Standard block", min_out)
+        self.assertNotIn("Quick check", min_out)
+
+        code, note_out = self._run("note", "list", "--sort", "title")
+        self.assertEqual(code, 0)
+        self.assertLess(note_out.index("Alpha memo"), note_out.index("Zebra memo"))
+
+        code, snip_out = self._run("snippet", "list", "--sort", "language")
+        self.assertEqual(code, 0)
+        self.assertLess(snip_out.index("Alpha snip"), snip_out.index("Zebra snip"))
+
+        code, check_all_out = self._run("habit", "check-all", "--date", "2026-12-19")
+        self.assertEqual(code, 0)
+        self.assertIn("Checked in 2 habits for 2026-12-19.", check_all_out)
+
+        code, habit_show_out = self._run("habit", "show", "1", "--as-of", "2026-12-19")
+        self.assertEqual(code, 0)
+        self.assertIn("# Habit #1: Daily review", habit_show_out)
+        self.assertIn("Last checked: 2026-12-19", habit_show_out)
+
+        code, dist_json = self._run(
+            "stats",
+            "focus",
+            "--distribution",
+            "--days",
+            "7",
+            "--end-date",
+            "2026-12-20",
+            "--format",
+            "json",
+        )
+        self.assertEqual(code, 0)
+        dist_items = {item["bucket"]: item for item in json.loads(dist_json)["items"]}
+        self.assertEqual(dist_items["quick"]["minutes"], 10)
+        self.assertEqual(dist_items["standard"]["sessions"], 1)
+        self.assertEqual(dist_items["deep"]["minutes"], 60)
+
+        server = create_server(storage, host="127.0.0.1", port=0, quiet=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with urlopen(
+                f"{base}/api/tasks?completed_since=2026-12-10&sort=completed", timeout=5
+            ) as resp:
+                comp_tasks = json.loads(resp.read().decode("utf-8"))["tasks"]
+                self.assertEqual([t["title"] for t in comp_tasks], ["Beta done"])
+
+            with urlopen(f"{base}/api/timer?min_minutes=30", timeout=5) as resp:
+                deep_sessions = json.loads(resp.read().decode("utf-8"))["sessions"]
+                self.assertEqual([s["label"] for s in deep_sessions], ["Deep work"])
+
+            with urlopen(f"{base}/api/notes?sort=title", timeout=5) as resp:
+                sorted_notes = json.loads(resp.read().decode("utf-8"))["notes"]
+                self.assertEqual(
+                    [n["title"] for n in sorted_notes], ["Alpha memo", "Zebra memo"]
+                )
+
+            with urlopen(f"{base}/api/snippets?sort=language", timeout=5) as resp:
+                sorted_snips = json.loads(resp.read().decode("utf-8"))["snippets"]
+                self.assertEqual(
+                    [s["title"] for s in sorted_snips], ["Alpha snip", "Zebra snip"]
+                )
+
+            with urlopen(
+                f"{base}/api/stats/focus-distribution?days=7&end_date=2026-12-20",
+                timeout=5,
+            ) as resp:
+                api_dist = {
+                    item["bucket"]: item
+                    for item in json.loads(resp.read().decode("utf-8"))["items"]
+                }
+                self.assertEqual(api_dist["deep"]["sessions"], 1)
+                self.assertEqual(api_dist["deep"]["minutes"], 60)
+
+            check_req = Request(
+                f"{base}/api/habits/check-all",
+                data=json.dumps({"date": "2026-12-20"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urlopen(check_req, timeout=5) as resp:
+                check_res = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(check_res["checked"], 2)
+                self.assertEqual(check_res["date"], "2026-12-20")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
 
 if __name__ == "__main__":
     unittest.main()
