@@ -254,6 +254,16 @@ class Storage:
             exact_filters.append((f"{date_expr} <= ?", parsed_until))
 
     @staticmethod
+    def _append_created_date_range(
+        exact_filters: list[tuple[str, object]],
+        since: str | None,
+        until: str | None,
+    ) -> None:
+        Storage._append_date_range_filters(
+            exact_filters, "SUBSTR(created_at, 1, 10)", since, until
+        )
+
+    @staticmethod
     def _parse_due_date(due_date: str | None) -> str | None:
         return Storage._parse_iso_date(due_date, field_name="due date")
 
@@ -520,9 +530,7 @@ class Storage:
             exact_filters.append(("priority = ?", self._validate_priority(priority)))
         if no_due:
             raw_conditions.append("due_date IS NULL")
-        self._append_date_range_filters(
-            exact_filters, "SUBSTR(created_at, 1, 10)", since, until
-        )
+        self._append_created_date_range(exact_filters, since, until)
         if overdue or due_within is not None or due_today or stale_days is not None:
             ref_date = self.resolve_date(as_of, field_name="date")
             ref_day = ref_date.isoformat()
@@ -650,6 +658,10 @@ class Storage:
             task_id=row["task_id"],
         )
 
+    def _ensure_task_exists(self, task_id: int) -> None:
+        if self.get_task(task_id) is None:
+            raise ValueError(f"Task #{task_id} not found.")
+
     def _validate_session_inputs(
         self, label: str, duration_minutes: int, task_id: int | None
     ) -> str:
@@ -657,8 +669,8 @@ class Storage:
         self._validate_positive_int(
             duration_minutes, "Duration must be a positive number of minutes."
         )
-        if task_id is not None and self.get_task(task_id) is None:
-            raise ValueError(f"Task #{task_id} not found.")
+        if task_id is not None:
+            self._ensure_task_exists(task_id)
         return cleaned
 
     def get_session(self, session_id: int) -> FocusSession | None:
@@ -860,8 +872,7 @@ class Storage:
         else:
             if isinstance(task_id, bool) or not isinstance(task_id, int):
                 raise ValueError("Task ID must be an integer or null.")
-            if self.get_task(task_id) is None:
-                raise ValueError(f"Task #{task_id} not found.")
+            self._ensure_task_exists(task_id)
             new_task_id = task_id
 
         with self._connect() as conn:
@@ -923,9 +934,7 @@ class Storage:
     ) -> list[Note]:
         """Return notes ordered newest first, optionally filtered by tag, untagged, search, or dates."""
         exact_filters: list[tuple[str, object]] = []
-        self._append_date_range_filters(
-            exact_filters, "SUBSTR(created_at, 1, 10)", since, until
-        )
+        self._append_created_date_range(exact_filters, since, until)
         query, params = self._build_filtered_query(
             "SELECT id, title, body, tags, created_at FROM notes",
             "ORDER BY id DESC",
@@ -1038,9 +1047,7 @@ class Storage:
         exact_filters: list[tuple[str, object]] = []
         if language is not None and language.strip():
             exact_filters.append(("LOWER(language) = ?", language.strip().lower()))
-        self._append_date_range_filters(
-            exact_filters, "SUBSTR(created_at, 1, 10)", since, until
-        )
+        self._append_created_date_range(exact_filters, since, until)
 
         query, params = self._build_filtered_query(
             "SELECT id, title, language, code, tags, created_at FROM snippets",
@@ -1315,11 +1322,14 @@ class Storage:
             created_at=existing.created_at,
         )
 
-    def check_habit(self, habit_id: int, on_date: str | None = None) -> tuple[bool, str]:
-        """Record a habit check-in for a date (default: today UTC). Returns (created, date)."""
+    def _prepare_habit_check(self, habit_id: int, on_date: str | None) -> str:
         if self.get_habit(habit_id) is None:
             raise ValueError(f"Habit #{habit_id} not found.")
-        check_date = self.resolve_date(on_date, field_name="check-in date").isoformat()
+        return self.resolve_date(on_date, field_name="check-in date").isoformat()
+
+    def check_habit(self, habit_id: int, on_date: str | None = None) -> tuple[bool, str]:
+        """Record a habit check-in for a date (default: today UTC). Returns (created, date)."""
+        check_date = self._prepare_habit_check(habit_id, on_date)
         created_at = self._now_iso()
         with self._connect() as conn:
             cursor = conn.execute(
@@ -1334,9 +1344,7 @@ class Storage:
 
     def uncheck_habit(self, habit_id: int, on_date: str | None = None) -> tuple[bool, str]:
         """Remove a habit check-in for a date (default: today UTC). Returns (removed, date)."""
-        if self.get_habit(habit_id) is None:
-            raise ValueError(f"Habit #{habit_id} not found.")
-        check_date = self.resolve_date(on_date, field_name="check-in date").isoformat()
+        check_date = self._prepare_habit_check(habit_id, on_date)
         with self._connect() as conn:
             cursor = conn.execute(
                 "DELETE FROM habit_logs WHERE habit_id = ? AND logged_date = ?",
