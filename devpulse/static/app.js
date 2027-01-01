@@ -45,6 +45,16 @@ function createSummaryListItem(title, meta) {
   return li;
 }
 
+function createProgressListItem({ title, meta, value, max, ariaLabel }) {
+  const li = createSummaryListItem(title, meta);
+  const progress = el("progress", "habit-progress");
+  progress.max = max;
+  progress.value = value;
+  progress.setAttribute("aria-label", ariaLabel);
+  li.firstElementChild.appendChild(progress);
+  return li;
+}
+
 function createActionButton(label, className, ariaLabel, onClick) {
   const btn = el("button", className, label);
   btn.type = "button";
@@ -335,20 +345,16 @@ function renderHabits(habits) {
   }
 
   const items = habits.map((habit) => {
-    const li = el("li", "item-row");
-    const main = el("div", "item-main");
     const weeklyCheckins = habit.weekly_checkins ?? 0;
     const streakLabel = `${habit.current_streak}d streak (best ${habit.longest_streak}d · ${habit.total_checkins} total)`;
     const weekLabel = `${weeklyCheckins}/${habit.target_per_week} this week`;
-    const progress = el("progress", "habit-progress");
-    progress.max = habit.target_per_week;
-    progress.value = Math.min(weeklyCheckins, habit.target_per_week);
-    progress.setAttribute("aria-label", `${habit.name} weekly goal ${weekLabel}`);
-    main.append(
-      el("p", "item-title", habit.name),
-      el("p", "item-meta", `${streakLabel} · ${weekLabel}`),
-      progress
-    );
+    const li = createProgressListItem({
+      title: habit.name,
+      meta: `${streakLabel} · ${weekLabel}`,
+      value: Math.min(weeklyCheckins, habit.target_per_week),
+      max: habit.target_per_week,
+      ariaLabel: `${habit.name} weekly goal ${weekLabel}`,
+    });
 
     const actions = el("div", "button-row");
     const checkedToday = Boolean(habit.checked_today);
@@ -399,7 +405,7 @@ function renderHabits(habits) {
     });
 
     actions.append(checkBtn, logsBtn, editBtn, delBtn);
-    li.append(main, actions);
+    li.appendChild(actions);
     return li;
   });
   list.replaceChildren(...items);
@@ -902,25 +908,15 @@ function renderWeekdayInsights(weekdays) {
     return;
   }
   const peakEvents = Math.max(1, ...weekdays.map((item) => Number(item.total_events || 0)));
-  const rows = weekdays.map((item) => {
-    const li = el("li", "item-row");
-    const main = el("div", "item-main");
-    const bar = el("progress", "habit-progress");
-    bar.max = peakEvents;
-    bar.value = item.total_events;
-    bar.setAttribute("aria-label", `${item.weekday} activity ${item.total_events} events`);
-    main.append(
-      el("p", "item-title", `${item.weekday}: ${item.total_events} events`),
-      el(
-        "p",
-        "item-meta",
-        `${item.focus_minutes}m focus · ${item.tasks_completed} tasks · ${item.habit_checkins} habits`
-      ),
-      bar
-    );
-    li.appendChild(main);
-    return li;
-  });
+  const rows = weekdays.map((item) =>
+    createProgressListItem({
+      title: `${item.weekday}: ${item.total_events} events`,
+      meta: `${item.focus_minutes}m focus · ${item.tasks_completed} tasks · ${item.habit_checkins} habits`,
+      value: item.total_events,
+      max: peakEvents,
+      ariaLabel: `${item.weekday} activity ${item.total_events} events`,
+    })
+  );
   weekdayList.replaceChildren(...rows);
 }
 
@@ -1016,21 +1012,15 @@ function renderFocusDistribution(buckets) {
     renderEmptyState(distList, "No completed focus sessions in the last 30 days.");
     return;
   }
-  const rows = items.map((item) => {
-    const li = el("li", "item-row");
-    const main = el("div", "item-main");
-    const bar = el("progress", "habit-progress");
-    bar.max = 100;
-    bar.value = item.minute_pct;
-    bar.setAttribute("aria-label", `${item.label} ${item.minute_pct}% focus time`);
-    main.append(
-      el("p", "item-title", `${item.label}: ${item.sessions} sessions`),
-      el("p", "item-meta", `${item.minutes}m (${item.minute_pct}% time · ${item.session_pct}% sessions)`),
-      bar
-    );
-    li.appendChild(main);
-    return li;
-  });
+  const rows = items.map((item) =>
+    createProgressListItem({
+      title: `${item.label}: ${item.sessions} sessions`,
+      meta: `${item.minutes}m (${item.minute_pct}% time · ${item.session_pct}% sessions)`,
+      value: item.minute_pct,
+      max: 100,
+      ariaLabel: `${item.label} ${item.minute_pct}% focus time`,
+    })
+  );
   distList.replaceChildren(...rows);
 }
 
