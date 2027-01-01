@@ -192,11 +192,15 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         return value
 
     @staticmethod
+    def _extract_sort_param(query: dict[str, list[str]]) -> str:
+        return DevPulseRequestHandler._first_param(query, "sort") or "newest"
+
+    @staticmethod
     def _extract_task_filters(query: dict[str, list[str]]) -> dict[str, Any]:
         return {
             "status": DevPulseRequestHandler._first_param(query, "status"),
             "priority": DevPulseRequestHandler._first_param(query, "priority"),
-            "sort_by": DevPulseRequestHandler._first_param(query, "sort") or "newest",
+            "sort_by": DevPulseRequestHandler._extract_sort_param(query),
             "overdue": DevPulseRequestHandler._parse_bool_param(query, "overdue", False),
             "as_of": DevPulseRequestHandler._first_param(query, "as_of"),
             "due_within": DevPulseRequestHandler._optional_int_param(query, "due_within"),
@@ -216,7 +220,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             "task_id": DevPulseRequestHandler._optional_int_param(query, "task_id"),
             "unlinked": DevPulseRequestHandler._parse_bool_param(query, "unlinked", False),
             "search": DevPulseRequestHandler._first_param(query, "search"),
-            "sort_by": DevPulseRequestHandler._first_param(query, "sort") or "newest",
+            "sort_by": DevPulseRequestHandler._extract_sort_param(query),
             "min_minutes": DevPulseRequestHandler._optional_int_param(query, "min_minutes"),
             **DevPulseRequestHandler._extract_date_range(query),
         }
@@ -249,6 +253,13 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             "untagged": DevPulseRequestHandler._parse_bool_param(query, "untagged", False),
             "search": DevPulseRequestHandler._first_param(query, "search"),
             **DevPulseRequestHandler._extract_date_range(query),
+        }
+
+    @staticmethod
+    def _extract_vault_filters(query: dict[str, list[str]]) -> dict[str, Any]:
+        return {
+            "sort_by": DevPulseRequestHandler._extract_sort_param(query),
+            **DevPulseRequestHandler._extract_tagged_filters(query),
         }
 
     @staticmethod
@@ -674,10 +685,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/notes":
-                notes = self.storage.list_notes(
-                    sort_by=self._first_param(query, "sort") or "newest",
-                    **self._extract_tagged_filters(query),
-                )
+                notes = self.storage.list_notes(**self._extract_vault_filters(query))
                 self._send_json(
                     HTTPStatus.OK,
                     {"notes": [asdict(note) for note in notes]},
@@ -688,8 +696,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 snippets = self.storage.list_snippets(
                     language=self._first_param(query, "lang")
                     or self._first_param(query, "language"),
-                    sort_by=self._first_param(query, "sort") or "newest",
-                    **self._extract_tagged_filters(query),
+                    **self._extract_vault_filters(query),
                 )
                 self._send_json(
                     HTTPStatus.OK,
