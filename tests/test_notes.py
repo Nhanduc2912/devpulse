@@ -108,6 +108,22 @@ class StorageNoteTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.list_notes(tag="arch", untagged=True)
 
+    def test_list_notes_sorting(self) -> None:
+        n1 = self.storage.add_note("Zebra note")
+        n2 = self.storage.add_note("alpha note")
+        n3 = self.storage.add_note("Beta note")
+
+        self.assertEqual(
+            [n.id for n in self.storage.list_notes(sort_by="oldest")],
+            [n1.id, n2.id, n3.id],
+        )
+        self.assertEqual(
+            [n.id for n in self.storage.list_notes(sort_by="title")],
+            [n2.id, n3.id, n1.id],
+        )
+        with self.assertRaises(ValueError):
+            self.storage.list_notes(sort_by="invalid")
+
 
 if __name__ == "__main__":
     unittest.main()

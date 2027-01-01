@@ -175,6 +175,28 @@ class StorageHabitTests(unittest.TestCase):
             2,
         )
 
+    def test_check_all_habits(self) -> None:
+        empty_count, _ = self.storage.check_all_habits(on_date="2026-12-20")
+        self.assertEqual(empty_count, 0)
+
+        h1 = self.storage.add_habit("Habit A")
+        self.storage.add_habit("Habit B")
+        self.storage.check_habit(h1.id, on_date="2026-12-20")
+
+        checked, check_date = self.storage.check_all_habits(on_date="2026-12-20")
+        self.assertEqual(checked, 1)
+        self.assertEqual(check_date, "2026-12-20")
+
+        checked_again, _ = self.storage.check_all_habits(on_date="2026-12-20")
+        self.assertEqual(checked_again, 0)
+        self.assertEqual(
+            self.storage.list_habit_streaks(as_of="2026-12-20", pending_only=True),
+            [],
+        )
+
+        with self.assertRaises(ValueError):
+            self.storage.check_all_habits(on_date="bad-date")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -120,6 +120,26 @@ class StorageSnippetTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.list_snippets(tag="util", untagged=True)
 
+    def test_list_snippets_sorting(self) -> None:
+        s1 = self.storage.add_snippet("Zebra", "python", "z = 1")
+        s2 = self.storage.add_snippet("Alpha", "rust", "let a = 1;")
+        s3 = self.storage.add_snippet("Beta", "bash", "echo beta")
+
+        self.assertEqual(
+            [s.id for s in self.storage.list_snippets(sort_by="oldest")],
+            [s1.id, s2.id, s3.id],
+        )
+        self.assertEqual(
+            [s.id for s in self.storage.list_snippets(sort_by="title")],
+            [s2.id, s3.id, s1.id],
+        )
+        self.assertEqual(
+            [s.id for s in self.storage.list_snippets(sort_by="language")],
+            [s3.id, s1.id, s2.id],
+        )
+        with self.assertRaises(ValueError):
+            self.storage.list_snippets(sort_by="invalid")
+
 
 if __name__ == "__main__":
     unittest.main()

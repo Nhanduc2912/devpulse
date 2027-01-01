@@ -455,6 +455,37 @@ class StorageTaskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.list_tasks(stale_days=14, status="done")
 
+    def test_list_tasks_completed_date_filters_and_sort(self) -> None:
+        t1 = self.storage.add_task("Early finish")
+        t2 = self.storage.add_task("Later finish")
+        t3 = self.storage.add_task("Still open")
+        self.storage.complete_task(t1.id)
+        self.storage.complete_task(t2.id)
+        with self.storage._connect() as conn:
+            conn.execute(
+                "UPDATE tasks SET completed_at = '2026-12-05T10:00:00+00:00' WHERE id = ?",
+                (t1.id,),
+            )
+            conn.execute(
+                "UPDATE tasks SET completed_at = '2026-12-20T15:00:00+00:00' WHERE id = ?",
+                (t2.id,),
+            )
+
+        sorted_tasks = self.storage.list_tasks(sort_by="completed")
+        self.assertEqual([t.id for t in sorted_tasks], [t2.id, t1.id, t3.id])
+
+        filtered = self.storage.list_tasks(
+            completed_since="2026-12-10", completed_until="2026-12-25"
+        )
+        self.assertEqual([t.id for t in filtered], [t2.id])
+
+        with self.assertRaises(ValueError):
+            self.storage.list_tasks(completed_since="2026-12-10", status="todo")
+        with self.assertRaises(ValueError):
+            self.storage.list_tasks(completed_since="2026-12-20", completed_until="2026-12-10")
+        with self.assertRaises(ValueError):
+            self.storage.list_tasks(completed_since="not-a-date")
+
 
 if __name__ == "__main__":
     unittest.main()

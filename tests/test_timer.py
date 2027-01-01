@@ -182,6 +182,19 @@ class StorageTimerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.list_sessions(sort_by="shortest")
 
+    def test_list_sessions_min_minutes_filter(self) -> None:
+        self.storage.log_session("Quick check", duration_minutes=10)
+        s2 = self.storage.log_session("Standard focus", duration_minutes=25)
+        s3 = self.storage.log_session("Deep work", duration_minutes=50)
+
+        filtered = self.storage.list_sessions(min_minutes=25, sort_by="oldest")
+        self.assertEqual([s.id for s in filtered], [s2.id, s3.id])
+
+        with self.assertRaises(ValueError):
+            self.storage.list_sessions(min_minutes=0)
+        with self.assertRaises(ValueError):
+            self.storage.list_sessions(min_minutes=-5)
+
 
 if __name__ == "__main__":
     unittest.main()

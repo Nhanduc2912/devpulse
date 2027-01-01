@@ -483,6 +483,8 @@ class Storage:
         no_due: bool = False,
         due_today: bool = False,
         stale_days: int | None = None,
+        completed_since: str | None = None,
+        completed_until: str | None = None,
     ) -> list[Task]:
         """Return tasks filtered by status/priority/tag/untagged/search/dates/due/stale filters and sorted."""
         order_clauses = {
@@ -495,6 +497,10 @@ class Storage:
             "due": (
                 "ORDER BY CASE WHEN due_date IS NULL THEN 1 ELSE 0 END ASC, "
                 "due_date ASC, id DESC"
+            ),
+            "completed": (
+                "ORDER BY CASE WHEN completed_at IS NULL THEN 1 ELSE 0 END ASC, "
+                "completed_at DESC, id DESC"
             ),
         }
         order_clause = self._resolve_sort_clause(sort_by, order_clauses)
@@ -521,6 +527,18 @@ class Storage:
             )
             if status == "done":
                 raise ValueError("Cannot combine stale_days filter with status='done'.")
+        parsed_cs, parsed_cu = self._validate_date_range(completed_since, completed_until)
+        if parsed_cs is not None or parsed_cu is not None:
+            if (
+                status == "todo"
+                or overdue
+                or due_within is not None
+                or due_today
+                or stale_days is not None
+            ):
+                raise ValueError(
+                    "Cannot combine completed date filters with open-task filters."
+                )
 
         exact_filters: list[tuple[str, object]] = []
         raw_conditions: list[str] = []
@@ -531,6 +549,12 @@ class Storage:
         if no_due:
             raw_conditions.append("due_date IS NULL")
         self._append_created_date_range(exact_filters, since, until)
+        if parsed_cs is not None or parsed_cu is not None:
+            raw_conditions.append("completed_at IS NOT NULL")
+            if parsed_cs is not None:
+                exact_filters.append(("SUBSTR(completed_at, 1, 10) >= ?", parsed_cs))
+            if parsed_cu is not None:
+                exact_filters.append(("SUBSTR(completed_at, 1, 10) <= ?", parsed_cu))
         if overdue or due_within is not None or due_today or stale_days is not None:
             ref_date = self.resolve_date(as_of, field_name="date")
             ref_day = ref_date.isoformat()
@@ -797,9 +821,14 @@ class Storage:
         since: str | None = None,
         until: str | None = None,
         sort_by: str = "newest",
+        min_minutes: int | None = None,
     ) -> list[FocusSession]:
         """Return focus sessions sorted by newest, oldest, or longest duration."""
         self._validate_positive_int(limit, "Limit must be positive.")
+        if min_minutes is not None:
+            self._validate_positive_int(
+                min_minutes, "Minimum minutes must be positive."
+            )
         if status is not None and status not in {"running", "completed", "stopped"}:
             raise ValueError(f"Invalid session status: {status}")
         if unlinked and task_id is not None:
@@ -819,6 +848,8 @@ class Storage:
             exact_filters.append(("task_id = ?", task_id))
         if unlinked:
             raw_conditions.append("task_id IS NULL")
+        if min_minutes is not None:
+            exact_filters.append(("duration_minutes >= ?", min_minutes))
         self._append_date_range_filters(
             exact_filters, "SUBSTR(COALESCE(ended_at, started_at), 1, 10)", since, until
         )
@@ -931,13 +962,22 @@ class Storage:
         untagged: bool = False,
         since: str | None = None,
         until: str | None = None,
+        sort_by: str = "newest",
     ) -> list[Note]:
-        """Return notes ordered newest first, optionally filtered by tag, untagged, search, or dates."""
+        """Return notes filtered by tag, untagged, search, or dates, and sorted."""
+        order_clause = self._resolve_sort_clause(
+            sort_by,
+            {
+                "newest": "ORDER BY id DESC",
+                "oldest": "ORDER BY id ASC",
+                "title": "ORDER BY LOWER(title) ASC, id DESC",
+            },
+        )
         exact_filters: list[tuple[str, object]] = []
         self._append_created_date_range(exact_filters, since, until)
         query, params = self._build_filtered_query(
             "SELECT id, title, body, tags, created_at FROM notes",
-            "ORDER BY id DESC",
+            order_clause,
             exact_filters=exact_filters,
             tag=tag,
             untagged=untagged,
@@ -1042,8 +1082,18 @@ class Storage:
         untagged: bool = False,
         since: str | None = None,
         until: str | None = None,
+        sort_by: str = "newest",
     ) -> list[Snippet]:
-        """Return snippets ordered newest first, optionally filtered."""
+        """Return snippets filtered and sorted by newest, oldest, title, or language."""
+        order_clause = self._resolve_sort_clause(
+            sort_by,
+            {
+                "newest": "ORDER BY id DESC",
+                "oldest": "ORDER BY id ASC",
+                "title": "ORDER BY LOWER(title) ASC, id DESC",
+                "language": "ORDER BY LOWER(language) ASC, LOWER(title) ASC, id DESC",
+            },
+        )
         exact_filters: list[tuple[str, object]] = []
         if language is not None and language.strip():
             exact_filters.append(("LOWER(language) = ?", language.strip().lower()))
@@ -1051,7 +1101,7 @@ class Storage:
 
         query, params = self._build_filtered_query(
             "SELECT id, title, language, code, tags, created_at FROM snippets",
-            "ORDER BY id DESC",
+            order_clause,
             exact_filters=exact_filters,
             tag=tag,
             untagged=untagged,
@@ -1341,6 +1391,27 @@ class Storage:
             )
             created = cursor.rowcount > 0
         return created, check_date
+
+    def check_all_habits(self, on_date: str | None = None) -> tuple[int, str]:
+        """Record check-ins for all habits not yet checked on date. Returns (checked_count, date)."""
+        check_date = self.resolve_date(on_date, field_name="check-in date").isoformat()
+        habits = self.list_habits()
+        if not habits:
+            return 0, check_date
+        created_at = self._now_iso()
+        checked = 0
+        with self._connect() as conn:
+            for habit in habits:
+                cursor = conn.execute(
+                    (
+                        "INSERT OR IGNORE INTO habit_logs (habit_id, logged_date, created_at) "
+                        "VALUES (?, ?, ?)"
+                    ),
+                    (habit.id, check_date, created_at),
+                )
+                if cursor.rowcount > 0:
+                    checked += 1
+        return checked, check_date
 
     def uncheck_habit(self, habit_id: int, on_date: str | None = None) -> tuple[bool, str]:
         """Remove a habit check-in for a date (default: today UTC). Returns (removed, date)."""
