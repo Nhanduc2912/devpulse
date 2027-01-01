@@ -104,11 +104,10 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Filter tasks by priority.",
     )
-    list_cmd.add_argument(
-        "--sort",
-        choices=["newest", "oldest", "priority", "due", "completed"],
-        default="newest",
-        help="Sort order for task listing.",
+    _add_sort_option(
+        list_cmd,
+        ["newest", "oldest", "priority", "due", "completed"],
+        "Sort order for task listing.",
     )
     list_cmd.add_argument(
         "--completed-since",
@@ -282,11 +281,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Show only sessions not linked to a task.",
     )
-    timer_list.add_argument(
-        "--sort",
-        choices=["newest", "oldest", "longest"],
-        default="newest",
-        help="Sort order for focus sessions (default: newest).",
+    _add_sort_option(
+        timer_list,
+        ["newest", "oldest", "longest"],
+        "Sort order for focus sessions (default: newest).",
     )
     timer_list.add_argument(
         "--min-minutes",
@@ -342,11 +340,10 @@ def build_parser() -> argparse.ArgumentParser:
     note_add.add_argument("--tags", default="", help="Comma-separated note tags.")
 
     note_list = note_sub.add_parser("list", help="List notes.")
-    note_list.add_argument(
-        "--sort",
-        choices=["newest", "oldest", "title"],
-        default="newest",
-        help="Sort order for note listing (default: newest).",
+    _add_sort_option(
+        note_list,
+        ["newest", "oldest", "title"],
+        "Sort order for note listing (default: newest).",
     )
     _add_tagged_list_options(
         note_list,
@@ -388,11 +385,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     snippet_list = snippet_sub.add_parser("list", help="List saved snippets.")
     snippet_list.add_argument("--lang", default=None, help="Filter by language.")
-    snippet_list.add_argument(
-        "--sort",
-        choices=["newest", "oldest", "title", "language"],
-        default="newest",
-        help="Sort order for snippet listing (default: newest).",
+    _add_sort_option(
+        snippet_list,
+        ["newest", "oldest", "title", "language"],
+        "Sort order for snippet listing (default: newest).",
     )
     _add_tagged_list_options(
         snippet_list,
@@ -447,20 +443,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     habit_check = habit_sub.add_parser("check", help="Check in a habit for today or a date.")
     habit_check.add_argument("habit_id", type=int, help="Numeric habit ID.")
-    habit_check.add_argument(
-        "--date",
-        default=None,
-        help="Optional check-in date in YYYY-MM-DD format.",
-    )
+    _add_check_date_option(habit_check)
 
     habit_check_all = habit_sub.add_parser(
         "check-all", help="Check in all pending habits for today or a date."
     )
-    habit_check_all.add_argument(
-        "--date",
-        default=None,
-        help="Optional check-in date in YYYY-MM-DD format.",
-    )
+    _add_check_date_option(habit_check_all)
 
     habit_show = habit_sub.add_parser("show", help="Show habit details and streak stats.")
     habit_show.add_argument("habit_id", type=int, help="Numeric habit ID.")
@@ -470,11 +458,7 @@ def build_parser() -> argparse.ArgumentParser:
         "uncheck", help="Remove a habit check-in for today or a date."
     )
     habit_uncheck.add_argument("habit_id", type=int, help="Numeric habit ID.")
-    habit_uncheck.add_argument(
-        "--date",
-        default=None,
-        help="Optional check-in date in YYYY-MM-DD format.",
-    )
+    _add_check_date_option(habit_uncheck)
 
     habit_edit = habit_sub.add_parser("edit", help="Edit a tracked habit.")
     habit_edit.add_argument("habit_id", type=int, help="Numeric habit ID.")
@@ -873,6 +857,25 @@ def _add_table_option(parser: argparse.ArgumentParser, help_text: str) -> None:
         "--table",
         action="store_true",
         help=help_text,
+    )
+
+
+def _add_sort_option(
+    parser: argparse.ArgumentParser, choices: Sequence[str], help_text: str
+) -> None:
+    parser.add_argument(
+        "--sort",
+        choices=list(choices),
+        default="newest",
+        help=help_text,
+    )
+
+
+def _add_check_date_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--date",
+        default=None,
+        help="Optional check-in date in YYYY-MM-DD format.",
     )
 
 
@@ -1774,6 +1777,109 @@ def _run_stats_report(
     )
 
 
+def _handle_focus_stats(args: argparse.Namespace, storage: Storage) -> int:
+    if sum(bool(flag) for flag in (args.summary, args.by_tag, args.distribution)) > 1:
+        print("Error: Cannot combine --summary, --by-tag, and --distribution.")
+        return 1
+    try:
+        if args.distribution:
+            return _run_stats_report(
+                args,
+                lambda: compute_focus_distribution(
+                    storage, days=args.days, end_date=args.end_date
+                ),
+                export_focus_distribution,
+                "focus distribution",
+                headers=["Tier", "Range", "Sessions", "Share", "Minutes", "Time Share"],
+                row_builder=lambda item: [
+                    item.bucket,
+                    item.label,
+                    item.sessions,
+                    f"{item.session_pct}%",
+                    item.minutes,
+                    f"{item.minute_pct}%",
+                ],
+                line_builder=lambda item: (
+                    f"{item.label} ({item.bucket}): {item.sessions} sessions ({item.session_pct}%), "
+                    f"{item.minutes}m ({item.minute_pct}%)"
+                ),
+            )
+        if args.summary:
+            overview = compute_focus_overview(
+                storage, days=args.days, end_date=args.end_date
+            )
+            exported = _maybe_export_stats(
+                args, overview, export_focus_overview, "focus overview"
+            )
+            if exported is not None:
+                return exported
+            if args.table:
+                _print_table(
+                    ["Metric", "Value"],
+                    [
+                        ["Completed sessions", overview.completed_sessions],
+                        ["Stopped sessions", overview.stopped_sessions],
+                        ["Total focus (m)", overview.total_minutes],
+                        ["Average session (m)", overview.average_minutes],
+                        ["Longest session (m)", overview.longest_minutes],
+                        ["Task-linked (m)", overview.linked_minutes],
+                        ["Unlinked (m)", overview.unlinked_minutes],
+                        ["Active focus days", overview.active_days],
+                    ],
+                )
+                return 0
+            print("Focus Overview")
+            print(
+                f"  Sessions: {overview.completed_sessions} completed, "
+                f"{overview.stopped_sessions} stopped"
+            )
+            print(
+                f"  Time: {overview.total_minutes}m across {overview.active_days} active days "
+                f"(avg {overview.average_minutes}m, longest {overview.longest_minutes}m)"
+            )
+            print(
+                f"  Linkage: {overview.linked_minutes}m task-linked, "
+                f"{overview.unlinked_minutes}m unlinked"
+            )
+            return 0
+        if args.by_tag:
+            return _run_stats_report(
+                args,
+                lambda: compute_focus_by_tag(
+                    storage, days=args.days, end_date=args.end_date
+                ),
+                export_tag_focus,
+                "tag focus stats",
+                headers=["Tag", "Sessions", "Minutes"],
+                row_builder=lambda item: [item.tag, item.sessions, item.minutes],
+                line_builder=lambda item: f"{item.tag}: {item.minutes}m ({item.sessions} sessions)",
+                empty_message="No completed focus sessions found.",
+            )
+        return _run_stats_report(
+            args,
+            lambda: compute_focus_by_task(
+                storage, days=args.days, end_date=args.end_date
+            ),
+            export_focus_summary,
+            "focus stats",
+            headers=["Task", "Title", "Sessions", "Minutes"],
+            row_builder=lambda item: [
+                f"#{item.task_id}" if item.task_id is not None else "-",
+                item.title,
+                item.sessions,
+                item.minutes,
+            ],
+            line_builder=lambda item: (
+                f"{f'#{item.task_id} ' if item.task_id is not None else ''}"
+                f"{item.title}: {item.minutes}m ({item.sessions} sessions)"
+            ),
+            empty_message="No completed focus sessions found.",
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return 1
+
+
 def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
     if args.stats_action == "daily":
         try:
@@ -1818,106 +1924,7 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             _print_stats_days_table(trends.days)
         return 0
     if args.stats_action == "focus":
-        if sum(bool(flag) for flag in (args.summary, args.by_tag, args.distribution)) > 1:
-            print("Error: Cannot combine --summary, --by-tag, and --distribution.")
-            return 1
-        try:
-            if args.distribution:
-                return _run_stats_report(
-                    args,
-                    lambda: compute_focus_distribution(
-                        storage, days=args.days, end_date=args.end_date
-                    ),
-                    export_focus_distribution,
-                    "focus distribution",
-                    headers=["Tier", "Range", "Sessions", "Share", "Minutes", "Time Share"],
-                    row_builder=lambda item: [
-                        item.bucket,
-                        item.label,
-                        item.sessions,
-                        f"{item.session_pct}%",
-                        item.minutes,
-                        f"{item.minute_pct}%",
-                    ],
-                    line_builder=lambda item: (
-                        f"{item.label} ({item.bucket}): {item.sessions} sessions ({item.session_pct}%), "
-                        f"{item.minutes}m ({item.minute_pct}%)"
-                    ),
-                )
-            if args.summary:
-                overview = compute_focus_overview(
-                    storage, days=args.days, end_date=args.end_date
-                )
-                exported = _maybe_export_stats(
-                    args, overview, export_focus_overview, "focus overview"
-                )
-                if exported is not None:
-                    return exported
-                if args.table:
-                    _print_table(
-                        ["Metric", "Value"],
-                        [
-                            ["Completed sessions", overview.completed_sessions],
-                            ["Stopped sessions", overview.stopped_sessions],
-                            ["Total focus (m)", overview.total_minutes],
-                            ["Average session (m)", overview.average_minutes],
-                            ["Longest session (m)", overview.longest_minutes],
-                            ["Task-linked (m)", overview.linked_minutes],
-                            ["Unlinked (m)", overview.unlinked_minutes],
-                            ["Active focus days", overview.active_days],
-                        ],
-                    )
-                    return 0
-                print("Focus Overview")
-                print(
-                    f"  Sessions: {overview.completed_sessions} completed, "
-                    f"{overview.stopped_sessions} stopped"
-                )
-                print(
-                    f"  Time: {overview.total_minutes}m across {overview.active_days} active days "
-                    f"(avg {overview.average_minutes}m, longest {overview.longest_minutes}m)"
-                )
-                print(
-                    f"  Linkage: {overview.linked_minutes}m task-linked, "
-                    f"{overview.unlinked_minutes}m unlinked"
-                )
-                return 0
-            if args.by_tag:
-                return _run_stats_report(
-                    args,
-                    lambda: compute_focus_by_tag(
-                        storage, days=args.days, end_date=args.end_date
-                    ),
-                    export_tag_focus,
-                    "tag focus stats",
-                    headers=["Tag", "Sessions", "Minutes"],
-                    row_builder=lambda item: [item.tag, item.sessions, item.minutes],
-                    line_builder=lambda item: f"{item.tag}: {item.minutes}m ({item.sessions} sessions)",
-                    empty_message="No completed focus sessions found.",
-                )
-            return _run_stats_report(
-                args,
-                lambda: compute_focus_by_task(
-                    storage, days=args.days, end_date=args.end_date
-                ),
-                export_focus_summary,
-                "focus stats",
-                headers=["Task", "Title", "Sessions", "Minutes"],
-                row_builder=lambda item: [
-                    f"#{item.task_id}" if item.task_id is not None else "-",
-                    item.title,
-                    item.sessions,
-                    item.minutes,
-                ],
-                line_builder=lambda item: (
-                    f"{f'#{item.task_id} ' if item.task_id is not None else ''}"
-                    f"{item.title}: {item.minutes}m ({item.sessions} sessions)"
-                ),
-                empty_message="No completed focus sessions found.",
-            )
-        except ValueError as exc:
-            print(f"Error: {exc}")
-            return 1
+        return _handle_focus_stats(args, storage)
     if args.stats_action == "priorities":
         return _run_stats_report(
             args,
