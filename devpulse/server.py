@@ -193,8 +193,21 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
         return value
 
     @staticmethod
-    def _extract_sort_param(query: dict[str, list[str]]) -> str:
-        return DevPulseRequestHandler._first_param(query, "sort") or "newest"
+    def _extract_sort_param(
+        query: dict[str, list[str]], default: str = "newest"
+    ) -> str:
+        return DevPulseRequestHandler._first_param(query, "sort") or default
+
+    @staticmethod
+    def _extract_habit_filters(query: dict[str, list[str]]) -> dict[str, Any]:
+        return {
+            "as_of": DevPulseRequestHandler._first_param(query, "as_of"),
+            "pending_only": DevPulseRequestHandler._parse_bool_param(
+                query, "pending", False
+            ),
+            "search": DevPulseRequestHandler._first_param(query, "search"),
+            "sort_by": DevPulseRequestHandler._extract_sort_param(query, default="id"),
+        }
 
     @staticmethod
     def _extract_task_filters(query: dict[str, list[str]]) -> dict[str, Any]:
@@ -676,15 +689,8 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 return
 
             if path == "/api/habits":
-                as_of = self._first_param(query, "as_of")
-                pending = self._parse_bool_param(query, "pending", False)
-                search = self._first_param(query, "search")
-                sort_by = self._first_param(query, "sort") or "id"
                 streaks = self.storage.list_habit_streaks(
-                    as_of=as_of,
-                    pending_only=pending,
-                    search=search,
-                    sort_by=sort_by,
+                    **self._extract_habit_filters(query)
                 )
                 self._send_json(
                     HTTPStatus.OK,
@@ -847,21 +853,17 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.CREATED, {"habit": asdict(habit)})
                 return
 
-            if path == "/api/habits/check-all":
+            bulk_habit_routes = {
+                "/api/habits/check-all": (self.storage.check_all_habits, "checked"),
+                "/api/habits/uncheck-all": (self.storage.uncheck_all_habits, "removed"),
+            }
+            if path in bulk_habit_routes:
+                action_fn, count_key = bulk_habit_routes[path]
                 data = self._read_json_body()
                 on_date = self._optional_str(data, "date")
-                checked, check_date = self.storage.check_all_habits(on_date=on_date)
+                count, check_date = action_fn(on_date=on_date)
                 self._send_json(
-                    HTTPStatus.OK, {"checked": checked, "date": check_date}
-                )
-                return
-
-            if path == "/api/habits/uncheck-all":
-                data = self._read_json_body()
-                on_date = self._optional_str(data, "date")
-                removed, check_date = self.storage.uncheck_all_habits(on_date=on_date)
-                self._send_json(
-                    HTTPStatus.OK, {"removed": removed, "date": check_date}
+                    HTTPStatus.OK, {count_key: count, "date": check_date}
                 )
                 return
 
