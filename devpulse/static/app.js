@@ -1372,6 +1372,21 @@ function wireDialogLightDismissFallback() {
   }
 }
 
+function bindBulkActionButton(id, url, formatFeedback, body = undefined) {
+  const btn = $(id);
+  if (!btn) return;
+  btn.addEventListener("click", async () => {
+    try {
+      const options = body !== undefined ? { method: "POST", body } : { method: "POST" };
+      const result = await apiRequest(url, options);
+      setFeedback(formatFeedback(result));
+      await refreshWorkspace();
+    } catch (err) {
+      setFeedback(err.message, true);
+    }
+  });
+}
+
 function bindFilterReload(ids, loader, eventName = "change") {
   ids.forEach((id) => {
     $(id).addEventListener(eventName, () => {
@@ -1543,49 +1558,35 @@ function wireEvents() {
   bindFilterReload(["habit-search"], loadHabits, "input");
   bindFilterReload(["session-search"], loadTimer, "input");
 
-  $("check-all-habits-btn").addEventListener("click", async () => {
-    try {
-      const result = await apiRequest("/api/habits/check-all", { method: "POST", body: {} });
+  bindBulkActionButton(
+    "check-all-habits-btn",
+    "/api/habits/check-all",
+    (result) => {
       const checked = result.checked ?? 0;
-      setFeedback(
-        checked === 0
-          ? "No pending habits to check in today."
-          : `Checked in ${checked} ${checked === 1 ? "habit" : "habits"} for ${result.date}.`
-      );
-      await refreshWorkspace();
-    } catch (err) {
-      setFeedback(err.message, true);
-    }
-  });
+      return checked === 0
+        ? "No pending habits to check in today."
+        : `Checked in ${checked} ${checked === 1 ? "habit" : "habits"} for ${result.date}.`;
+    },
+    {}
+  );
 
-  $("uncheck-all-habits-btn").addEventListener("click", async () => {
-    try {
-      const result = await apiRequest("/api/habits/uncheck-all", { method: "POST", body: {} });
+  bindBulkActionButton(
+    "uncheck-all-habits-btn",
+    "/api/habits/uncheck-all",
+    (result) => {
       const removed = result.removed ?? 0;
-      setFeedback(
-        removed === 0
-          ? "No habit check-ins to remove today."
-          : `Removed ${removed} habit ${removed === 1 ? "check-in" : "check-ins"} for ${result.date}.`
-      );
-      await refreshWorkspace();
-    } catch (err) {
-      setFeedback(err.message, true);
-    }
-  });
+      return removed === 0
+        ? "No habit check-ins to remove today."
+        : `Removed ${removed} habit ${removed === 1 ? "check-in" : "check-ins"} for ${result.date}.`;
+    },
+    {}
+  );
 
-  $("clear-stopped-sessions-btn").addEventListener("click", async () => {
-    try {
-      const result = await apiRequest("/api/timer/clear-stopped", { method: "POST" });
-      const deleted = result.deleted ?? 0;
-      setFeedback(
-        deleted === 0
-          ? "No stopped focus sessions to clear."
-          : `Cleared ${deleted} stopped ${deleted === 1 ? "session" : "sessions"}.`
-      );
-      await refreshWorkspace();
-    } catch (err) {
-      setFeedback(err.message, true);
-    }
+  bindBulkActionButton("clear-stopped-sessions-btn", "/api/timer/clear-stopped", (result) => {
+    const deleted = result.deleted ?? 0;
+    return deleted === 0
+      ? "No stopped focus sessions to clear."
+      : `Cleared ${deleted} stopped ${deleted === 1 ? "session" : "sessions"}.`;
   });
 
   $("habit-logs-close-btn").addEventListener("click", () => {
@@ -1639,19 +1640,11 @@ function wireEvents() {
     }
   });
 
-  $("clear-done-tasks-btn").addEventListener("click", async () => {
-    try {
-      const result = await apiRequest("/api/tasks/clear-done", { method: "POST" });
-      const deleted = result.deleted ?? 0;
-      setFeedback(
-        deleted === 0
-          ? "No completed tasks to clear."
-          : `Cleared ${deleted} completed ${deleted === 1 ? "task" : "tasks"}.`
-      );
-      await refreshWorkspace();
-    } catch (err) {
-      setFeedback(err.message, true);
-    }
+  bindBulkActionButton("clear-done-tasks-btn", "/api/tasks/clear-done", (result) => {
+    const deleted = result.deleted ?? 0;
+    return deleted === 0
+      ? "No completed tasks to clear."
+      : `Cleared ${deleted} completed ${deleted === 1 ? "task" : "tasks"}.`;
   });
 
   bindFilterReload(
