@@ -24,6 +24,7 @@ from devpulse.analytics import (
     TagFocusSummary,
     TaskFocusSummary,
     TrendStats,
+    VaultStats,
     VelocityReport,
     WeekdayStats,
     WeeklyStats,
@@ -917,6 +918,69 @@ def export_velocity_report(
                 f"{w.focus_minutes}m focus ({w.focus_sessions} sessions), "
                 f"{w.habit_checkins} habits, avg lead {lead}"
             )
+        content = "\n".join(lines) + "\n"
+
+    return _write_if_requested(content, output_path)
+
+
+def export_vault_stats(
+    stats: VaultStats,
+    fmt: str = "json",
+    output_path: Path | None = None,
+) -> str:
+    """Export knowledge vault statistics in json, csv, or md format."""
+    _validate_format(fmt)
+    if fmt == "json":
+        content = json.dumps(stats.to_dict(), indent=2) + "\n"
+    elif fmt == "csv":
+        content = _rows_to_csv(
+            [
+                "window_days",
+                "start_date",
+                "end_date",
+                "total_notes",
+                "total_snippets",
+                "total_items",
+                "notes_in_window",
+                "snippets_in_window",
+                "untagged_notes",
+                "untagged_snippets",
+                "distinct_languages",
+                "distinct_tags",
+            ],
+            [
+                [
+                    stats.window_days,
+                    stats.start_date,
+                    stats.end_date,
+                    stats.total_notes,
+                    stats.total_snippets,
+                    stats.total_items,
+                    stats.notes_in_window,
+                    stats.snippets_in_window,
+                    stats.untagged_notes,
+                    stats.untagged_snippets,
+                    stats.distinct_languages,
+                    stats.distinct_tags,
+                ]
+            ],
+        )
+    else:
+        lines = [
+            f"# Knowledge Vault Stats ({stats.window_days}d: {stats.start_date}..{stats.end_date})",
+            "",
+            f"- Totals: {stats.total_items} items ({stats.total_notes} notes, {stats.total_snippets} snippets)",
+            f"- Recent ({stats.window_days}d): {stats.notes_in_window} notes, {stats.snippets_in_window} snippets",
+            f"- Untagged: {stats.untagged_notes} notes, {stats.untagged_snippets} snippets",
+            f"- Diversity: {stats.distinct_languages} languages, {stats.distinct_tags} tags",
+        ]
+        if stats.languages:
+            lines.append("")
+            lines.append("## Snippet Languages")
+            for lang in stats.languages:
+                lines.append(
+                    f"- {lang.language}: {lang.snippets} snippets ({lang.share_pct}%)"
+                )
         content = "\n".join(lines) + "\n"
 
     return _write_if_requested(content, output_path)

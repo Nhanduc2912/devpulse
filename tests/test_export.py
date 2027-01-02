@@ -23,6 +23,7 @@ from devpulse.analytics import (
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
+    compute_vault_stats,
     compute_velocity_stats,
     compute_weekday_breakdown,
     compute_weekly_stats,
@@ -41,6 +42,7 @@ from devpulse.export import (
     export_stats,
     export_tag_breakdown,
     export_tag_focus,
+    export_vault_stats,
     export_velocity_report,
     export_weekday_breakdown,
     import_snapshot,
@@ -406,6 +408,25 @@ class ExportTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             export_focus_distribution(buckets, fmt="xml")
+
+    def test_export_vault_stats_formats(self) -> None:
+        stats = compute_vault_stats(self.storage, days=30)
+
+        v_json = json.loads(export_vault_stats(stats, fmt="json"))
+        self.assertEqual(v_json["total_notes"], 1)
+        self.assertEqual(v_json["total_snippets"], 1)
+        self.assertEqual(v_json["languages"][0]["language"], "python")
+
+        v_csv = list(csv.reader(io.StringIO(export_vault_stats(stats, fmt="csv"))))
+        self.assertEqual(v_csv[0][:4], ["window_days", "start_date", "end_date", "total_notes"])
+        self.assertEqual(len(v_csv), 2)
+
+        v_md = export_vault_stats(stats, fmt="md")
+        self.assertIn("# Knowledge Vault Stats (30d:", v_md)
+        self.assertIn("- python: 1 snippets (100.0%)", v_md)
+
+        with self.assertRaises(ValueError):
+            export_vault_stats(stats, fmt="yaml")
 
 
 if __name__ == "__main__":
