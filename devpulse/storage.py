@@ -551,10 +551,9 @@ class Storage:
         self._append_created_date_range(exact_filters, since, until)
         if parsed_cs is not None or parsed_cu is not None:
             raw_conditions.append("completed_at IS NOT NULL")
-            if parsed_cs is not None:
-                exact_filters.append(("SUBSTR(completed_at, 1, 10) >= ?", parsed_cs))
-            if parsed_cu is not None:
-                exact_filters.append(("SUBSTR(completed_at, 1, 10) <= ?", parsed_cu))
+            self._append_date_range_filters(
+                exact_filters, "SUBSTR(completed_at, 1, 10)", parsed_cs, parsed_cu
+            )
         if overdue or due_within is not None or due_today or stale_days is not None:
             ref_date = self.resolve_date(as_of, field_name="date")
             ref_day = ref_date.isoformat()
@@ -1377,19 +1376,25 @@ class Storage:
             raise ValueError(f"Habit #{habit_id} not found.")
         return self.resolve_date(on_date, field_name="check-in date").isoformat()
 
+    @staticmethod
+    def _insert_habit_log(
+        conn: sqlite3.Connection, habit_id: int, check_date: str, created_at: str
+    ) -> bool:
+        cursor = conn.execute(
+            (
+                "INSERT OR IGNORE INTO habit_logs (habit_id, logged_date, created_at) "
+                "VALUES (?, ?, ?)"
+            ),
+            (habit_id, check_date, created_at),
+        )
+        return cursor.rowcount > 0
+
     def check_habit(self, habit_id: int, on_date: str | None = None) -> tuple[bool, str]:
         """Record a habit check-in for a date (default: today UTC). Returns (created, date)."""
         check_date = self._prepare_habit_check(habit_id, on_date)
         created_at = self._now_iso()
         with self._connect() as conn:
-            cursor = conn.execute(
-                (
-                    "INSERT OR IGNORE INTO habit_logs (habit_id, logged_date, created_at) "
-                    "VALUES (?, ?, ?)"
-                ),
-                (habit_id, check_date, created_at),
-            )
-            created = cursor.rowcount > 0
+            created = self._insert_habit_log(conn, habit_id, check_date, created_at)
         return created, check_date
 
     def check_all_habits(self, on_date: str | None = None) -> tuple[int, str]:
@@ -1402,14 +1407,7 @@ class Storage:
         checked = 0
         with self._connect() as conn:
             for habit in habits:
-                cursor = conn.execute(
-                    (
-                        "INSERT OR IGNORE INTO habit_logs (habit_id, logged_date, created_at) "
-                        "VALUES (?, ?, ?)"
-                    ),
-                    (habit.id, check_date, created_at),
-                )
-                if cursor.rowcount > 0:
+                if self._insert_habit_log(conn, habit.id, check_date, created_at):
                     checked += 1
         return checked, check_date
 
