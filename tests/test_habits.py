@@ -197,6 +197,42 @@ class StorageHabitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.check_all_habits(on_date="bad-date")
 
+    def test_uncheck_all_and_habit_search_sort(self) -> None:
+        h1 = self.storage.add_habit("Zeta reading", target_per_week=3)
+        h2 = self.storage.add_habit("Alpha coding", target_per_week=7)
+        h3 = self.storage.add_habit("Beta coding", target_per_week=5)
+
+        self.storage.check_habit(h1.id, on_date="2026-12-20")
+        self.storage.check_habit(h2.id, on_date="2026-12-19")
+        self.storage.check_habit(h2.id, on_date="2026-12-20")
+
+        self.assertEqual(
+            [h.name for h in self.storage.list_habits(sort_by="name")],
+            ["Alpha coding", "Beta coding", "Zeta reading"],
+        )
+        self.assertEqual(
+            [h.name for h in self.storage.list_habits(sort_by="target")],
+            ["Alpha coding", "Beta coding", "Zeta reading"],
+        )
+        self.assertEqual(
+            [h.id for h in self.storage.list_habits(search="coding", sort_by="newest")],
+            [h3.id, h2.id],
+        )
+        streaks = self.storage.list_habit_streaks(
+            as_of="2026-12-20", search="coding", sort_by="streak"
+        )
+        self.assertEqual([s.habit.id for s in streaks], [h2.id, h3.id])
+
+        removed, check_date = self.storage.uncheck_all_habits(on_date="2026-12-20")
+        self.assertEqual(removed, 2)
+        self.assertEqual(check_date, "2026-12-20")
+        self.assertEqual(self.storage.uncheck_all_habits(on_date="2026-12-20")[0], 0)
+
+        with self.assertRaises(ValueError):
+            self.storage.list_habits(sort_by="invalid")
+        with self.assertRaises(ValueError):
+            self.storage.uncheck_all_habits(on_date="bad-date")
+
 
 if __name__ == "__main__":
     unittest.main()

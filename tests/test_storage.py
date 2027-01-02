@@ -486,6 +486,14 @@ class StorageTaskTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.storage.list_tasks(completed_since="not-a-date")
 
+    def test_list_tasks_sort_by_title(self) -> None:
+        t1 = self.storage.add_task("Zebra task")
+        t2 = self.storage.add_task("alpha task")
+        t3 = self.storage.add_task("Middle task")
+
+        sorted_tasks = self.storage.list_tasks(sort_by="title")
+        self.assertEqual([t.id for t in sorted_tasks], [t2.id, t3.id, t1.id])
+
 
 if __name__ == "__main__":
     unittest.main()

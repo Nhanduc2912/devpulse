@@ -502,6 +502,7 @@ class Storage:
                 "ORDER BY CASE WHEN completed_at IS NULL THEN 1 ELSE 0 END ASC, "
                 "completed_at DESC, id DESC"
             ),
+            "title": "ORDER BY LOWER(title) ASC, id DESC",
         }
         order_clause = self._resolve_sort_clause(sort_by, order_clauses)
         if overdue and due_within is not None:
@@ -821,6 +822,7 @@ class Storage:
         until: str | None = None,
         sort_by: str = "newest",
         min_minutes: int | None = None,
+        max_minutes: int | None = None,
     ) -> list[FocusSession]:
         """Return focus sessions sorted by newest, oldest, or longest duration."""
         self._validate_positive_int(limit, "Limit must be positive.")
@@ -828,6 +830,16 @@ class Storage:
             self._validate_positive_int(
                 min_minutes, "Minimum minutes must be positive."
             )
+        if max_minutes is not None:
+            self._validate_positive_int(
+                max_minutes, "Maximum minutes must be positive."
+            )
+        if (
+            min_minutes is not None
+            and max_minutes is not None
+            and min_minutes > max_minutes
+        ):
+            raise ValueError("Minimum minutes cannot exceed maximum minutes.")
         if status is not None and status not in {"running", "completed", "stopped"}:
             raise ValueError(f"Invalid session status: {status}")
         if unlinked and task_id is not None:
@@ -849,6 +861,8 @@ class Storage:
             raw_conditions.append("task_id IS NULL")
         if min_minutes is not None:
             exact_filters.append(("duration_minutes >= ?", min_minutes))
+        if max_minutes is not None:
+            exact_filters.append(("duration_minutes <= ?", max_minutes))
         self._append_date_range_filters(
             exact_filters, "SUBSTR(COALESCE(ended_at, started_at), 1, 10)", since, until
         )
@@ -1324,13 +1338,26 @@ class Storage:
             self._row_to_habit,
         )
 
-    def list_habits(self) -> list[Habit]:
-        """Return all tracked habits ordered by creation."""
-        return self._fetch_all(
-            "SELECT id, name, target_per_week, created_at FROM habits ORDER BY id ASC",
-            (),
-            self._row_to_habit,
+    def list_habits(
+        self, *, search: str | None = None, sort_by: str = "id"
+    ) -> list[Habit]:
+        """Return tracked habits filtered by search and sorted by id, newest, name, or target."""
+        order_clause = self._resolve_sort_clause(
+            sort_by,
+            {
+                "id": "ORDER BY id ASC",
+                "newest": "ORDER BY id DESC",
+                "name": "ORDER BY LOWER(name) ASC, id ASC",
+                "target": "ORDER BY target_per_week DESC, LOWER(name) ASC, id ASC",
+            },
         )
+        query, params = self._build_filtered_query(
+            "SELECT id, name, target_per_week, created_at FROM habits",
+            order_clause,
+            search=search,
+            search_columns=("name",),
+        )
+        return self._fetch_all(query, params, self._row_to_habit)
 
     def delete_habit(self, habit_id: int) -> bool:
         """Delete a habit and its check-in logs. Returns True if removed."""
@@ -1422,6 +1449,17 @@ class Storage:
             removed = cursor.rowcount > 0
         return removed, check_date
 
+    def uncheck_all_habits(self, on_date: str | None = None) -> tuple[int, str]:
+        """Remove check-ins for all habits on a date. Returns (removed_count, date)."""
+        check_date = self.resolve_date(on_date, field_name="check-in date").isoformat()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "DELETE FROM habit_logs WHERE logged_date = ?",
+                (check_date,),
+            )
+            removed = int(cursor.rowcount)
+        return removed, check_date
+
     def list_habit_logs(
         self,
         habit_id: int | None = None,
@@ -1505,11 +1543,17 @@ class Storage:
         return self._compute_habit_streak(habit, (log.logged_date for log in logs), ref_date)
 
     def list_habit_streaks(
-        self, as_of: str | None = None, *, pending_only: bool = False
+        self,
+        as_of: str | None = None,
+        *,
+        pending_only: bool = False,
+        search: str | None = None,
+        sort_by: str = "id",
     ) -> list[HabitStreak]:
-        """Compute streak metrics for all tracked habits (or only those pending on as_of)."""
+        """Compute streak metrics for tracked habits with optional pending, search, and sort."""
         ref_date = self.resolve_date(as_of, field_name="date")
-        habits = self.list_habits()
+        habit_sort = "id" if sort_by == "streak" else sort_by
+        habits = self.list_habits(search=search, sort_by=habit_sort)
         if not habits:
             return []
         logs = self.list_habit_logs()
@@ -1521,5 +1565,13 @@ class Storage:
             for habit in habits
         ]
         if pending_only:
-            return [item for item in streaks if not item.checked_today]
+            streaks = [item for item in streaks if not item.checked_today]
+        if sort_by == "streak":
+            streaks.sort(
+                key=lambda item: (
+                    -item.current_streak,
+                    -item.longest_streak,
+                    item.habit.id,
+                )
+            )
         return streaks
