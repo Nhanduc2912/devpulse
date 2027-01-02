@@ -339,6 +339,44 @@ class VelocityReport:
         return payload
 
 
+@dataclass(frozen=True)
+class VaultLanguageShare:
+    """Snippet count and percentage share for a single programming language."""
+
+    language: str
+    snippets: int
+    share_pct: float
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize language share to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class VaultStats:
+    """Knowledge vault summary covering notes, snippets, tags, and languages."""
+
+    window_days: int
+    start_date: str
+    end_date: str
+    total_notes: int
+    total_snippets: int
+    total_items: int
+    notes_in_window: int
+    snippets_in_window: int
+    untagged_notes: int
+    untagged_snippets: int
+    distinct_languages: int
+    distinct_tags: int
+    languages: tuple[VaultLanguageShare, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize vault stats to a JSON-compatible dictionary."""
+        payload = asdict(self)
+        payload["languages"] = [item.to_dict() for item in self.languages]
+        return payload
+
+
 def _series_to_dict(stats: WeeklyStats | TrendStats) -> dict[str, Any]:
     payload = asdict(stats)
     payload["days"] = [day.to_dict() for day in stats.days]
@@ -1169,4 +1207,69 @@ def compute_velocity_stats(
         avg_tasks_per_week=round(total_tasks_completed / weeks, 1),
         avg_focus_minutes_per_week=round(total_focus_minutes / weeks, 1),
         weeks=tuple(week_items),
+    )
+
+
+def compute_vault_stats(
+    storage: Storage,
+    days: int = 30,
+    end_date: str | None = None,
+) -> VaultStats:
+    """Compute knowledge vault totals, recent additions, untagged counts, and language shares."""
+    _validate_window_int(days, "Vault window days must be between 1 and 365.", max_value=365)
+    end = _resolve_date(end_date)
+    start = end - timedelta(days=days - 1)
+    start_str = start.isoformat()
+    end_str = end.isoformat()
+
+    notes = storage.list_notes()
+    snippets = storage.list_snippets()
+    vault_tags: set[str] = set()
+
+    notes_in_window = 0
+    untagged_notes = 0
+    for note in notes:
+        if not note.tags:
+            untagged_notes += 1
+        vault_tags.update(note.tags)
+        note_day = _date_part(note.created_at)
+        if note_day is not None and start_str <= note_day <= end_str:
+            notes_in_window += 1
+
+    snippets_in_window = 0
+    untagged_snippets = 0
+    lang_counts: dict[str, int] = {}
+    for snippet in snippets:
+        if not snippet.tags:
+            untagged_snippets += 1
+        vault_tags.update(snippet.tags)
+        lang_counts[snippet.language] = lang_counts.get(snippet.language, 0) + 1
+        snip_day = _date_part(snippet.created_at)
+        if snip_day is not None and start_str <= snip_day <= end_str:
+            snippets_in_window += 1
+
+    total_notes = len(notes)
+    total_snippets = len(snippets)
+    languages = tuple(
+        VaultLanguageShare(
+            language=lang,
+            snippets=count,
+            share_pct=round((count / total_snippets) * 100, 1) if total_snippets else 0.0,
+        )
+        for lang, count in sorted(lang_counts.items(), key=lambda item: (-item[1], item[0]))
+    )
+    return VaultStats(
+        window_days=days,
+        start_date=start_str,
+        end_date=end_str,
+        total_notes=total_notes,
+        total_snippets=total_snippets,
+        total_items=total_notes + total_snippets,
+        notes_in_window=notes_in_window,
+        snippets_in_window=snippets_in_window,
+        untagged_notes=untagged_notes,
+        untagged_snippets=untagged_snippets,
+        distinct_languages=len(languages),
+        distinct_tags=len(vault_tags),
+        languages=languages,
     )

@@ -23,6 +23,7 @@ from devpulse.analytics import (
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
+    compute_vault_stats,
     compute_velocity_stats,
     compute_weekday_breakdown,
     compute_weekly_stats,
@@ -516,6 +517,54 @@ class AnalyticsTests(unittest.TestCase):
             compute_focus_distribution(self.storage, days=0)
         with self.assertRaises(ValueError):
             compute_focus_distribution(self.storage, days=True)
+
+    def test_compute_vault_stats(self) -> None:
+        empty = compute_vault_stats(self.storage, days=7, end_date="2026-12-18")
+        self.assertEqual(empty.total_items, 0)
+        self.assertEqual(empty.languages, ())
+
+        n1 = self.storage.add_note("Arch", body="SQLite", tags="arch,db")
+        n2 = self.storage.add_note("Scratch", body="Temp")
+        s1 = self.storage.add_snippet("Load", "python", "json.loads(x)", tags="json")
+        s2 = self.storage.add_snippet("Dump", "python", "json.dumps(x)", tags="json,db")
+        s3 = self.storage.add_snippet("Run", "bash", "echo ok")
+        with self.storage._connect() as conn:
+            conn.execute(
+                "UPDATE notes SET created_at = '2026-12-18T09:00:00+00:00' WHERE id = ?",
+                (n1.id,),
+            )
+            conn.execute(
+                "UPDATE notes SET created_at = '2026-11-01T09:00:00+00:00' WHERE id = ?",
+                (n2.id,),
+            )
+            conn.execute(
+                "UPDATE snippets SET created_at = '2026-12-15T09:00:00+00:00' WHERE id IN (?, ?)",
+                (s1.id, s2.id),
+            )
+            conn.execute(
+                "UPDATE snippets SET created_at = '2026-11-01T09:00:00+00:00' WHERE id = ?",
+                (s3.id,),
+            )
+
+        stats = compute_vault_stats(self.storage, days=7, end_date="2026-12-18")
+        self.assertEqual(stats.total_notes, 2)
+        self.assertEqual(stats.total_snippets, 3)
+        self.assertEqual(stats.total_items, 5)
+        self.assertEqual(stats.notes_in_window, 1)
+        self.assertEqual(stats.snippets_in_window, 2)
+        self.assertEqual(stats.untagged_notes, 1)
+        self.assertEqual(stats.untagged_snippets, 1)
+        self.assertEqual(stats.distinct_languages, 2)
+        self.assertEqual(stats.distinct_tags, 3)
+        self.assertEqual(stats.languages[0].language, "python")
+        self.assertEqual(stats.languages[0].snippets, 2)
+        self.assertEqual(stats.languages[0].share_pct, 66.7)
+        self.assertEqual(stats.to_dict()["languages"][1]["language"], "bash")
+
+        with self.assertRaises(ValueError):
+            compute_vault_stats(self.storage, days=0)
+        with self.assertRaises(ValueError):
+            compute_vault_stats(self.storage, days=366)
 
 
 if __name__ == "__main__":
