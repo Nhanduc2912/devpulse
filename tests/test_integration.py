@@ -1484,6 +1484,103 @@ class DevPulseIntegrationTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=2)
 
+    def test_vault_stats_habit_uncheck_all_search_sort_and_max_minutes_round_trip(
+        self,
+    ) -> None:
+        self.assertEqual(self._run("task", "add", "Zebra task")[0], 0)
+        self.assertEqual(self._run("task", "add", "Alpha task")[0], 0)
+        self.assertEqual(
+            self._run("timer", "log", "Quick check", "--minutes", "10", "--date", "2026-12-20")[0],
+            0,
+        )
+        self.assertEqual(
+            self._run("timer", "log", "Deep work", "--minutes", "60", "--date", "2026-12-20")[0],
+            0,
+        )
+        self.assertEqual(self._run("note", "add", "Arch note", "--tags", "arch")[0], 0)
+        self.assertEqual(
+            self._run(
+                "snippet",
+                "add",
+                "JSON helper",
+                "--lang",
+                "python",
+                "--code",
+                "json.loads(x)",
+                "--tags",
+                "json",
+            )[0],
+            0,
+        )
+        self.assertEqual(self._run("snippet", "add", "Shell helper", "--lang", "bash", "--code", "echo hi")[0], 0)
+        self.assertEqual(self._run("habit", "add", "Zeta habit", "--target", "4")[0], 0)
+        self.assertEqual(self._run("habit", "add", "Alpha habit", "--target", "7")[0], 0)
+        self.assertEqual(self._run("habit", "check-all", "--date", "2026-12-20")[0], 0)
+
+        code, title_tasks = self._run("task", "list", "--sort", "title")
+        self.assertEqual(code, 0)
+        self.assertLess(title_tasks.index("Alpha task"), title_tasks.index("Zebra task"))
+
+        code, max_timer = self._run("timer", "list", "--max-minutes", "20")
+        self.assertEqual(code, 0)
+        self.assertIn("Quick check", max_timer)
+        self.assertNotIn("Deep work", max_timer)
+
+        code, habit_list = self._run("habit", "list", "--search", "alpha", "--sort", "name")
+        self.assertEqual(code, 0)
+        self.assertIn("Alpha habit", habit_list)
+        self.assertNotIn("Zeta habit", habit_list)
+
+        code, vault_json = self._run("stats", "vault", "--days", "30", "--format", "json")
+        self.assertEqual(code, 0)
+        vault_payload = json.loads(vault_json)
+        self.assertEqual(vault_payload["total_items"], 3)
+        self.assertEqual(vault_payload["untagged_snippets"], 1)
+        self.assertEqual(vault_payload["distinct_languages"], 2)
+
+        storage = Storage(Config.from_env().db_path)
+        server = create_server(storage, host="127.0.0.1", port=0, quiet=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with urlopen(f"{base}/api/tasks?sort=title", timeout=5) as resp:
+                api_tasks = json.loads(resp.read().decode("utf-8"))["tasks"]
+                self.assertEqual([t["title"] for t in api_tasks], ["Alpha task", "Zebra task"])
+
+            with urlopen(f"{base}/api/timer?max_minutes=20", timeout=5) as resp:
+                api_sessions = json.loads(resp.read().decode("utf-8"))["sessions"]
+                self.assertEqual([s["label"] for s in api_sessions], ["Quick check"])
+
+            with urlopen(f"{base}/api/habits?search=habit&sort=name", timeout=5) as resp:
+                api_habits = json.loads(resp.read().decode("utf-8"))["habits"]
+                self.assertEqual([h["name"] for h in api_habits], ["Alpha habit", "Zeta habit"])
+
+            with urlopen(f"{base}/api/stats/vault?days=30", timeout=5) as resp:
+                api_vault = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(api_vault["total_notes"], 1)
+                self.assertEqual(api_vault["total_snippets"], 2)
+
+            uncheck_req = Request(
+                f"{base}/api/habits/uncheck-all",
+                data=json.dumps({"date": "2026-12-20"}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urlopen(uncheck_req, timeout=5) as resp:
+                uncheck_res = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(uncheck_res["removed"], 2)
+                self.assertEqual(uncheck_res["date"], "2026-12-20")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+        code, pending_after = self._run("habit", "list", "--pending", "--as-of", "2026-12-20")
+        self.assertEqual(code, 0)
+        self.assertIn("Alpha habit", pending_after)
+        self.assertIn("Zeta habit", pending_after)
+
 
 if __name__ == "__main__":
     unittest.main()
