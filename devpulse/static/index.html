@@ -217,6 +217,7 @@
                 <option value="priority">Priority</option>
                 <option value="due">Due date</option>
                 <option value="completed">Recently completed</option>
+                <option value="title">Title</option>
               </select>
             </div>
             <div class="field">
@@ -307,6 +308,13 @@
                 <option value="30">30m+</option>
                 <option value="60">60m+</option>
               </select>
+              <label for="session-max-minutes" class="inline-label">Max</label>
+              <select id="session-max-minutes" name="session_max_minutes">
+                <option value="">Any</option>
+                <option value="15">&lt;=15m</option>
+                <option value="30">&lt;=30m</option>
+                <option value="60">&lt;=60m</option>
+              </select>
               <button id="clear-stopped-sessions-btn" type="button" class="btn btn-secondary btn-sm">Clear Stopped</button>
             </div>
           </div>
@@ -318,12 +326,23 @@
           <div class="card-header">
             <h2 id="habits-heading">Daily Habits &amp; Streaks</h2>
             <div class="toolbar-controls">
+              <label for="habit-search" class="inline-label">Search</label>
+              <input id="habit-search" name="habit_search" type="search" placeholder="Filter habits">
               <label for="habit-status-filter" class="inline-label">Show</label>
               <select id="habit-status-filter" name="habit_status">
                 <option value="">All</option>
                 <option value="pending">Pending today</option>
               </select>
+              <label for="habit-sort" class="inline-label">Sort</label>
+              <select id="habit-sort" name="habit_sort">
+                <option value="id">Default</option>
+                <option value="newest">Newest</option>
+                <option value="name">Name</option>
+                <option value="target">Target</option>
+                <option value="streak">Streak</option>
+              </select>
               <button id="check-all-habits-btn" type="button" class="btn btn-secondary btn-sm">Check All</button>
+              <button id="uncheck-all-habits-btn" type="button" class="btn btn-secondary btn-sm">Uncheck All</button>
               <span id="habit-count-badge" class="badge">0</span>
             </div>
           </div>
@@ -481,6 +500,10 @@
         <div class="vault-col">
           <h3>Focus Distribution (30d)</h3>
           <ul id="focus-distribution-list" class="compact-list"></ul>
+        </div>
+        <div class="vault-col">
+          <h3>Knowledge Vault (30d)</h3>
+          <ul id="vault-stats-list" class="compact-list"></ul>
         </div>
       </div>
     </section>

@@ -973,6 +973,12 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn('value="stale"', html)
             self.assertIn('id="backlog-health-list"', html)
             self.assertIn('id="velocity-report-list"', html)
+            self.assertIn('id="vault-stats-list"', html)
+            self.assertIn('id="session-max-minutes"', html)
+            self.assertIn('id="habit-search"', html)
+            self.assertIn('id="habit-sort"', html)
+            self.assertIn('id="uncheck-all-habits-btn"', html)
+            self.assertIn('value="title"', html)
 
         with urlopen(f"{self.base_url}/static/styles.css", timeout=5) as resp:
             self.assertEqual(resp.status, 200)
@@ -1042,7 +1048,12 @@ class ServerApiTests(unittest.TestCase):
             self.assertIn("/api/stats/focus-distribution", js)
             self.assertIn("/api/habits/check-all", js)
             self.assertIn("session-min-minutes", js)
+            self.assertIn("session-max-minutes", js)
             self.assertIn("vault-sort", js)
+            self.assertIn("/api/stats/vault", js)
+            self.assertIn("/api/habits/uncheck-all", js)
+            self.assertIn("habit-search", js)
+            self.assertIn("habit-sort", js)
 
     def test_export_endpoint_formats(self) -> None:
         self.storage.add_task("Export via HTTP")
