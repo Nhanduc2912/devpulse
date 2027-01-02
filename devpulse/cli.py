@@ -25,6 +25,7 @@ from devpulse.analytics import (
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
+    compute_vault_stats,
     compute_velocity_stats,
     compute_weekday_breakdown,
     compute_weekly_stats,
@@ -47,6 +48,7 @@ from devpulse.export import (
     export_stats,
     export_tag_breakdown,
     export_tag_focus,
+    export_vault_stats,
     export_velocity_report,
     export_weekday_breakdown,
     import_snapshot,
@@ -106,7 +108,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_sort_option(
         list_cmd,
-        ["newest", "oldest", "priority", "due", "completed"],
+        ["newest", "oldest", "priority", "due", "completed", "title"],
         "Sort order for task listing.",
     )
     list_cmd.add_argument(
@@ -293,6 +295,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Filter focus sessions with duration at least N minutes.",
     )
     timer_list.add_argument(
+        "--max-minutes",
+        type=int,
+        default=None,
+        help="Filter focus sessions with duration at most N minutes.",
+    )
+    timer_list.add_argument(
         "--search",
         default=None,
         help="Search focus sessions by label.",
@@ -436,6 +444,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     habit_list = habit_sub.add_parser("list", help="List tracked habits.")
+    habit_list.add_argument(
+        "--search",
+        default=None,
+        help="Search habits by name.",
+    )
+    _add_sort_option(
+        habit_list,
+        ["id", "newest", "name", "target"],
+        "Sort order for habit listing (default: id).",
+        default="id",
+    )
     _add_pending_habit_options(
         habit_list, "Show only habits not yet checked in on the reference date."
     )
@@ -460,6 +479,11 @@ def build_parser() -> argparse.ArgumentParser:
     habit_uncheck.add_argument("habit_id", type=int, help="Numeric habit ID.")
     _add_check_date_option(habit_uncheck)
 
+    habit_uncheck_all = habit_sub.add_parser(
+        "uncheck-all", help="Remove check-ins for all habits on today or a date."
+    )
+    _add_check_date_option(habit_uncheck_all)
+
     habit_edit = habit_sub.add_parser("edit", help="Edit a tracked habit.")
     habit_edit.add_argument("habit_id", type=int, help="Numeric habit ID.")
     habit_edit.add_argument("--name", default=None, help="New habit name.")
@@ -477,6 +501,17 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Optional numeric habit ID.",
+    )
+    habit_streak.add_argument(
+        "--search",
+        default=None,
+        help="Search habits by name.",
+    )
+    _add_sort_option(
+        habit_streak,
+        ["id", "newest", "name", "target", "streak"],
+        "Sort order for habit streaks (default: id).",
+        default="id",
     )
     _add_pending_habit_options(
         habit_streak, "Show only habits not yet checked in on the reference date."
@@ -651,6 +686,14 @@ def build_parser() -> argparse.ArgumentParser:
         stats_velocity,
         format_help="Optional structured export format (json, csv, md).",
         output_help="Optional output file path (used with --format).",
+    )
+
+    _add_windowed_stats_parser(
+        stats_sub,
+        "vault",
+        "Show knowledge vault totals, recent additions, and snippet languages.",
+        days_help="Number of days in vault activity window (1-365, default: 30).",
+        table_help="Render vault stats as an aligned table.",
     )
 
     stats_export = stats_sub.add_parser("export", help="Export daily, weekly, or trend stats.")
@@ -861,12 +904,16 @@ def _add_table_option(parser: argparse.ArgumentParser, help_text: str) -> None:
 
 
 def _add_sort_option(
-    parser: argparse.ArgumentParser, choices: Sequence[str], help_text: str
+    parser: argparse.ArgumentParser,
+    choices: Sequence[str],
+    help_text: str,
+    *,
+    default: str = "newest",
 ) -> None:
     parser.add_argument(
         "--sort",
         choices=list(choices),
-        default="newest",
+        default=default,
         help=help_text,
     )
 
@@ -1251,6 +1298,7 @@ def _handle_timer(args: argparse.Namespace, storage: Storage) -> int:
                 until=args.until,
                 sort_by=args.sort,
                 min_minutes=args.min_minutes,
+                max_minutes=args.max_minutes,
             )
         except ValueError as exc:
             print(f"Error: {exc}")
@@ -1525,11 +1573,14 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
                 habits = [
                     item.habit
                     for item in storage.list_habit_streaks(
-                        as_of=args.as_of, pending_only=True
+                        as_of=args.as_of,
+                        pending_only=True,
+                        search=args.search,
+                        sort_by=args.sort,
                     )
                 ]
             else:
-                habits = storage.list_habits()
+                habits = storage.list_habits(search=args.search, sort_by=args.sort)
         except ValueError as exc:
             print(f"Error: {exc}")
             return 1
@@ -1601,14 +1652,37 @@ def _handle_habit(args: argparse.Namespace, storage: Storage) -> int:
         )
         print(msg)
         return 0
+    if args.habit_action == "uncheck-all":
+        try:
+            removed, check_date = storage.uncheck_all_habits(on_date=args.date)
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        if removed == 0:
+            print(f"No habit check-ins to remove for {check_date}.")
+        else:
+            noun = "habit check-in" if removed == 1 else "habit check-ins"
+            print(f"Removed {removed} {noun} for {check_date}.")
+        return 0
     if args.habit_action == "streak":
         try:
             if args.habit_id is not None:
                 single = storage.get_habit_streak(args.habit_id, as_of=args.as_of)
-                streaks = [] if (args.pending and single.checked_today) else [single]
+                matches_search = (
+                    not args.search
+                    or args.search.strip().lower() in single.habit.name.lower()
+                )
+                streaks = (
+                    []
+                    if ((args.pending and single.checked_today) or not matches_search)
+                    else [single]
+                )
             else:
                 streaks = storage.list_habit_streaks(
-                    as_of=args.as_of, pending_only=args.pending
+                    as_of=args.as_of,
+                    pending_only=args.pending,
+                    search=args.search,
+                    sort_by=args.sort,
                 )
         except ValueError as exc:
             print(f"Error: {exc}")
@@ -2193,6 +2267,56 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
                 f"{w.focus_minutes}m focus ({w.focus_sessions} sessions), "
                 f"{w.habit_checkins} habits, avg lead {lead}"
             )
+        return 0
+    if args.stats_action == "vault":
+        try:
+            vault = compute_vault_stats(
+                storage, days=args.days, end_date=args.end_date
+            )
+            exported = _maybe_export_stats(
+                args, vault, export_vault_stats, "vault stats"
+            )
+            if exported is not None:
+                return exported
+        except ValueError as exc:
+            print(f"Error: {exc}")
+            return 1
+        if args.table:
+            _print_table(
+                ["Metric", "Value"],
+                [
+                    ["Window", f"{vault.start_date}..{vault.end_date} ({vault.window_days}d)"],
+                    ["Total items", vault.total_items],
+                    ["Notes (total / recent / untagged)", f"{vault.total_notes} / {vault.notes_in_window} / {vault.untagged_notes}"],
+                    ["Snippets (total / recent / untagged)", f"{vault.total_snippets} / {vault.snippets_in_window} / {vault.untagged_snippets}"],
+                    ["Distinct languages", vault.distinct_languages],
+                    ["Distinct tags", vault.distinct_tags],
+                ],
+            )
+            if vault.languages:
+                print()
+                _print_table(
+                    ["Language", "Snippets", "Share"],
+                    [[item.language, item.snippets, f"{item.share_pct}%"] for item in vault.languages],
+                )
+            return 0
+        print(
+            f"Knowledge Vault ({vault.window_days}d: {vault.start_date}..{vault.end_date})"
+        )
+        print(
+            f"  Totals: {vault.total_items} items "
+            f"({vault.total_notes} notes, {vault.total_snippets} snippets)"
+        )
+        print(
+            f"  Recent ({vault.window_days}d): {vault.notes_in_window} notes, "
+            f"{vault.snippets_in_window} snippets"
+        )
+        print(
+            f"  Untagged: {vault.untagged_notes} notes, {vault.untagged_snippets} snippets "
+            f"| Tags: {vault.distinct_tags} | Languages: {vault.distinct_languages}"
+        )
+        for lang in vault.languages:
+            print(f"  - {lang.language}: {lang.snippets} snippets ({lang.share_pct}%)")
         return 0
     if args.stats_action == "export":
         try:

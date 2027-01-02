@@ -1153,6 +1153,63 @@ class CliTaskTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Error:", missing_show)
 
+    def test_vault_stats_habit_uncheck_all_search_sort_and_max_minutes_cli(self) -> None:
+        self._run_cli("task", "add", "Zeta task")
+        self._run_cli("task", "add", "Alpha task")
+        code, task_title = self._run_cli("task", "list", "--sort", "title")
+        self.assertEqual(code, 0)
+        self.assertLess(task_title.index("Alpha task"), task_title.index("Zeta task"))
+
+        self._run_cli("timer", "log", "Quick sync", "--minutes", "10")
+        self._run_cli("timer", "log", "Deep work", "--minutes", "60")
+        code, max_out = self._run_cli("timer", "list", "--max-minutes", "20")
+        self.assertEqual(code, 0)
+        self.assertIn("Quick sync", max_out)
+        self.assertNotIn("Deep work", max_out)
+
+        self._run_cli("habit", "add", "Zeta read", "--target", "4")
+        self._run_cli("habit", "add", "Alpha code", "--target", "7")
+        self._run_cli("habit", "check-all", "--date", "2026-12-20")
+
+        code, habit_sorted = self._run_cli("habit", "list", "--sort", "name")
+        self.assertEqual(code, 0)
+        self.assertLess(habit_sorted.index("Alpha code"), habit_sorted.index("Zeta read"))
+
+        code, habit_searched = self._run_cli(
+            "habit", "streak", "--search", "alpha", "--sort", "streak", "--as-of", "2026-12-20"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Alpha code", habit_searched)
+        self.assertNotIn("Zeta read", habit_searched)
+
+        code, uncheck_all = self._run_cli("habit", "uncheck-all", "--date", "2026-12-20")
+        self.assertEqual(code, 0)
+        self.assertIn("Removed 2 habit check-ins for 2026-12-20.", uncheck_all)
+
+        code, uncheck_empty = self._run_cli("habit", "uncheck-all", "--date", "2026-12-20")
+        self.assertEqual(code, 0)
+        self.assertIn("No habit check-ins to remove for 2026-12-20.", uncheck_empty)
+
+        self._run_cli("note", "add", "Vault note", "--body", "Summary", "--tags", "docs")
+        self._run_cli("snippet", "add", "Hello", "--lang", "python", "--code", "print(1)", "--tags", "py")
+
+        code, vault_out = self._run_cli("stats", "vault", "--days", "30")
+        self.assertEqual(code, 0)
+        self.assertIn("Knowledge Vault (30d:", vault_out)
+        self.assertIn("python: 1 snippets (100.0%)", vault_out)
+
+        code, vault_tbl = self._run_cli("stats", "vault", "--table")
+        self.assertEqual(code, 0)
+        self.assertIn("Distinct languages", vault_tbl)
+
+        code, vault_json = self._run_cli("stats", "vault", "--format", "json")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(vault_json)["total_items"], 2)
+
+        code, bad_vault = self._run_cli("stats", "vault", "--days", "0")
+        self.assertEqual(code, 1)
+        self.assertIn("Error:", bad_vault)
+
 
 if __name__ == "__main__":
     unittest.main()
