@@ -26,6 +26,7 @@ from devpulse.analytics import (
     compute_priority_breakdown,
     compute_tag_breakdown,
     compute_trend_stats,
+    compute_vault_stats,
     compute_velocity_stats,
     compute_weekday_breakdown,
     compute_weekly_stats,
@@ -222,6 +223,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             "search": DevPulseRequestHandler._first_param(query, "search"),
             "sort_by": DevPulseRequestHandler._extract_sort_param(query),
             "min_minutes": DevPulseRequestHandler._optional_int_param(query, "min_minutes"),
+            "max_minutes": DevPulseRequestHandler._optional_int_param(query, "max_minutes"),
             **DevPulseRequestHandler._extract_date_range(query),
         }
 
@@ -399,6 +401,7 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             "/api/stats/trends": (compute_trend_stats, "days", 14),
             "/api/stats/compare": (compute_period_comparison, "days", 7),
             "/api/stats/velocity": (compute_velocity_stats, "weeks", 6),
+            "/api/stats/vault": (compute_vault_stats, "days", 30),
         }
         if path in dated_window_routes:
             fn, param_key, default_count = dated_window_routes[path]
@@ -675,8 +678,13 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/habits":
                 as_of = self._first_param(query, "as_of")
                 pending = self._parse_bool_param(query, "pending", False)
+                search = self._first_param(query, "search")
+                sort_by = self._first_param(query, "sort") or "id"
                 streaks = self.storage.list_habit_streaks(
-                    as_of=as_of, pending_only=pending
+                    as_of=as_of,
+                    pending_only=pending,
+                    search=search,
+                    sort_by=sort_by,
                 )
                 self._send_json(
                     HTTPStatus.OK,
@@ -845,6 +853,15 @@ class DevPulseRequestHandler(BaseHTTPRequestHandler):
                 checked, check_date = self.storage.check_all_habits(on_date=on_date)
                 self._send_json(
                     HTTPStatus.OK, {"checked": checked, "date": check_date}
+                )
+                return
+
+            if path == "/api/habits/uncheck-all":
+                data = self._read_json_body()
+                on_date = self._optional_str(data, "date")
+                removed, check_date = self.storage.uncheck_all_habits(on_date=on_date)
+                self._send_json(
+                    HTTPStatus.OK, {"removed": removed, "date": check_date}
                 )
                 return
 

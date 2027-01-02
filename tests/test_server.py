@@ -878,6 +878,45 @@ class ServerApiTests(unittest.TestCase):
         )
         self.assertEqual(status, 400)
 
+        status, habit_filtered = self._request_json("/api/habits?search=two&sort=name")
+        self.assertEqual(status, 200)
+        self.assertEqual([h["name"] for h in habit_filtered["habits"]], ["Habit two"])
+
+        status, bad_habit_sort = self._request_json("/api/habits?sort=invalid")
+        self.assertEqual(status, 400)
+
+        status, uncheck_all = self._request_json(
+            "/api/habits/uncheck-all", method="POST", body={"date": "2026-12-20"}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(uncheck_all["removed"], 2)
+        self.assertEqual(uncheck_all["date"], "2026-12-20")
+
+        status, bad_uncheck_all = self._request_json(
+            "/api/habits/uncheck-all", method="POST", body={"date": "bad-date"}
+        )
+        self.assertEqual(status, 400)
+
+        status, max_timer = self._request_json("/api/timer?max_minutes=20")
+        self.assertEqual(status, 200)
+        self.assertEqual([s["label"] for s in max_timer["sessions"]], ["Short sprint"])
+
+        status, bad_range_timer = self._request_json("/api/timer?min_minutes=30&max_minutes=15")
+        self.assertEqual(status, 400)
+
+        status, title_tasks = self._request_json("/api/tasks?sort=title")
+        self.assertEqual(status, 200)
+        self.assertEqual([t["title"] for t in title_tasks["tasks"]], ["First done", "Second done"])
+
+        status, vault_stats = self._request_json("/api/stats/vault?days=30")
+        self.assertEqual(status, 200)
+        self.assertEqual(vault_stats["total_notes"], 2)
+        self.assertEqual(vault_stats["total_snippets"], 2)
+        self.assertEqual(vault_stats["distinct_languages"], 2)
+
+        status, bad_vault = self._request_json("/api/stats/vault?days=0")
+        self.assertEqual(status, 400)
+
     def test_dashboard_html_and_css_assets(self) -> None:
         with urlopen(f"{self.base_url}/", timeout=5) as resp:
             self.assertEqual(resp.status, 200)
