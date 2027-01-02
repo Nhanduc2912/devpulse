@@ -444,21 +444,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     habit_list = habit_sub.add_parser("list", help="List tracked habits.")
-    habit_list.add_argument(
-        "--search",
-        default=None,
-        help="Search habits by name.",
-    )
-    _add_sort_option(
+    _add_habit_query_options(
         habit_list,
         ["id", "newest", "name", "target"],
         "Sort order for habit listing (default: id).",
-        default="id",
+        "Render habits as an aligned table.",
     )
-    _add_pending_habit_options(
-        habit_list, "Show only habits not yet checked in on the reference date."
-    )
-    _add_table_option(habit_list, "Render habits as an aligned table.")
 
     habit_check = habit_sub.add_parser("check", help="Check in a habit for today or a date.")
     habit_check.add_argument("habit_id", type=int, help="Numeric habit ID.")
@@ -502,21 +493,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional numeric habit ID.",
     )
-    habit_streak.add_argument(
-        "--search",
-        default=None,
-        help="Search habits by name.",
-    )
-    _add_sort_option(
+    _add_habit_query_options(
         habit_streak,
         ["id", "newest", "name", "target", "streak"],
         "Sort order for habit streaks (default: id).",
-        default="id",
+        "Render habit streaks as an aligned table.",
     )
-    _add_pending_habit_options(
-        habit_streak, "Show only habits not yet checked in on the reference date."
-    )
-    _add_table_option(habit_streak, "Render habit streaks as an aligned table.")
 
     habit_logs = habit_sub.add_parser(
         "logs", help="List recent check-in logs for a habit."
@@ -945,11 +927,21 @@ def _add_as_of_option(
     )
 
 
-def _add_pending_habit_options(
-    parser: argparse.ArgumentParser, pending_help: str
+def _add_habit_query_options(
+    parser: argparse.ArgumentParser,
+    sort_choices: Sequence[str],
+    sort_help: str,
+    table_help: str,
 ) -> None:
-    parser.add_argument("--pending", action="store_true", help=pending_help)
+    parser.add_argument("--search", default=None, help="Search habits by name.")
+    _add_sort_option(parser, sort_choices, sort_help, default="id")
+    parser.add_argument(
+        "--pending",
+        action="store_true",
+        help="Show only habits not yet checked in on the reference date.",
+    )
     _add_as_of_option(parser, "Optional reference date in YYYY-MM-DD format.")
+    _add_table_option(parser, table_help)
 
 
 def _format_optional_days(days: float | int | None) -> str:
@@ -1822,6 +1814,23 @@ def _render_stats_items(
     return 0
 
 
+def _load_and_maybe_export(
+    args: argparse.Namespace,
+    loader: Callable[[], object],
+    exporter: object,
+    export_label: str,
+) -> tuple[object | None, int | None]:
+    try:
+        payload = loader()
+        exported = _maybe_export_stats(args, payload, exporter, export_label)
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return None, 1
+    if exported is not None:
+        return None, exported
+    return payload, None
+
+
 def _run_stats_report(
     args: argparse.Namespace,
     loader: Callable[[], Sequence[object]],
@@ -1833,16 +1842,11 @@ def _run_stats_report(
     line_builder: object,
     empty_message: str | None = None,
 ) -> int:
-    try:
-        items = loader()
-        exported = _maybe_export_stats(args, items, exporter, export_label)
-        if exported is not None:
-            return exported
-    except ValueError as exc:
-        print(f"Error: {exc}")
-        return 1
+    items, exit_code = _load_and_maybe_export(args, loader, exporter, export_label)
+    if exit_code is not None:
+        return exit_code
     return _render_stats_items(
-        items,
+        items,  # type: ignore[arg-type]
         use_table=args.table,
         headers=headers,
         row_builder=row_builder,
@@ -1879,14 +1883,16 @@ def _handle_focus_stats(args: argparse.Namespace, storage: Storage) -> int:
                 ),
             )
         if args.summary:
-            overview = compute_focus_overview(
-                storage, days=args.days, end_date=args.end_date
+            overview, exit_code = _load_and_maybe_export(
+                args,
+                lambda: compute_focus_overview(
+                    storage, days=args.days, end_date=args.end_date
+                ),
+                export_focus_overview,
+                "focus overview",
             )
-            exported = _maybe_export_stats(
-                args, overview, export_focus_overview, "focus overview"
-            )
-            if exported is not None:
-                return exported
+            if exit_code is not None:
+                return exit_code
             if args.table:
                 _print_table(
                     ["Metric", "Value"],
@@ -2134,18 +2140,16 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             ),
         )
     if args.stats_action == "compare":
-        try:
-            comp = compute_period_comparison(
+        comp, exit_code = _load_and_maybe_export(
+            args,
+            lambda: compute_period_comparison(
                 storage, days=args.days, end_date=args.end_date
-            )
-            exported = _maybe_export_stats(
-                args, comp, export_period_comparison, "period comparison"
-            )
-            if exported is not None:
-                return exported
-        except ValueError as exc:
-            print(f"Error: {exc}")
-            return 1
+            ),
+            export_period_comparison,
+            "period comparison",
+        )
+        if exit_code is not None:
+            return exit_code
         print(
             f"Period Comparison ({comp.window_days}d: "
             f"{comp.current_start}..{comp.current_end} vs "
@@ -2174,18 +2178,16 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             )
         return 0
     if args.stats_action == "backlog":
-        try:
-            health = compute_backlog_health(
+        health, exit_code = _load_and_maybe_export(
+            args,
+            lambda: compute_backlog_health(
                 storage, stale_days=args.stale_days, as_of=args.as_of
-            )
-            exported = _maybe_export_stats(
-                args, health, export_backlog_health, "backlog health"
-            )
-            if exported is not None:
-                return exported
-        except ValueError as exc:
-            print(f"Error: {exc}")
-            return 1
+            ),
+            export_backlog_health,
+            "backlog health",
+        )
+        if exit_code is not None:
+            return exit_code
         avg_lead = _format_optional_days(health.avg_completion_days)
         oldest_desc = (
             f"#{health.oldest_open_task_id} {health.oldest_open_task_title} ({health.oldest_open_days}d)"
@@ -2224,18 +2226,16 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
         )
         return 0
     if args.stats_action == "velocity":
-        try:
-            report = compute_velocity_stats(
+        report, exit_code = _load_and_maybe_export(
+            args,
+            lambda: compute_velocity_stats(
                 storage, weeks=args.weeks, end_date=args.end_date
-            )
-            exported = _maybe_export_stats(
-                args, report, export_velocity_report, "velocity stats"
-            )
-            if exported is not None:
-                return exported
-        except ValueError as exc:
-            print(f"Error: {exc}")
-            return 1
+            ),
+            export_velocity_report,
+            "velocity stats",
+        )
+        if exit_code is not None:
+            return exit_code
         print(
             f"Weekly Velocity ({report.window_weeks}w: {report.start_date}..{report.end_date}) "
             f"- avg {report.avg_tasks_per_week} tasks/wk, "
@@ -2269,18 +2269,16 @@ def _handle_stats(args: argparse.Namespace, storage: Storage) -> int:
             )
         return 0
     if args.stats_action == "vault":
-        try:
-            vault = compute_vault_stats(
+        vault, exit_code = _load_and_maybe_export(
+            args,
+            lambda: compute_vault_stats(
                 storage, days=args.days, end_date=args.end_date
-            )
-            exported = _maybe_export_stats(
-                args, vault, export_vault_stats, "vault stats"
-            )
-            if exported is not None:
-                return exported
-        except ValueError as exc:
-            print(f"Error: {exc}")
-            return 1
+            ),
+            export_vault_stats,
+            "vault stats",
+        )
+        if exit_code is not None:
+            return exit_code
         if args.table:
             _print_table(
                 ["Metric", "Value"],
